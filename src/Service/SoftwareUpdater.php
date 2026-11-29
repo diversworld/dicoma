@@ -14,6 +14,7 @@ final class SoftwareUpdater
         #[Autowire('%kernel.project_dir%')] private readonly string $projectDir,
         private readonly SoftwareBackup $backup,
         private readonly SoftwareReleaseArchive $release,
+        #[Autowire(env: 'DICOMA_COMPOSER_PATH')] private readonly string $composerPath = '',
     ) {}
 
     /** @return array{backup:string,backupSize:int,version:string} */
@@ -56,11 +57,15 @@ final class SoftwareUpdater
             if ($releaseVersion === null || version_compare($releaseVersion, $normalized, '>')) {
                 throw new \RuntimeException('Die Versionsdatei im Release-Archiv ist ungültig oder neuer als der Release-Tag.');
             }
-            $php = PHP_BINDIR.'/php';
-            if (!is_executable($php)) {
-                throw new \RuntimeException('Die PHP-CLI ist im PHP-Installationsverzeichnis nicht verfügbar.');
+            $php = $this->resolvePhpBinary();
+            if ($php === null) {
+                throw new \RuntimeException('Die PHP-CLI ist nicht verfügbar. Es konnte kein ausführbarer PHP-Interpreter gefunden werden.');
             }
-            $this->run(['composer', '--version'], 'Composer prüfen');
+            $composer = $this->resolveComposerCommand($php);
+            if ($composer === null) {
+                throw new \RuntimeException('Composer ist nicht verfügbar. Installieren Sie Composer oder legen Sie composer.phar im Projektverzeichnis ab.');
+            }
+            $this->run([...$composer, '--version'], 'Composer prüfen');
             $this->run([$php, 'bin/console', 'about'], 'PHP-CLI prüfen');
             $this->validateDestinations($paths);
             $backupResult = $this->backup->create();
@@ -68,7 +73,7 @@ final class SoftwareUpdater
             $this->installFiles($workDir.'/release', $paths);
 
             $steps = [
-                [['composer', 'install', '--no-dev', '--no-interaction', '--no-progress', '--prefer-dist', '--optimize-autoloader'], 'Abhängigkeiten installieren', 900],
+                [[...$composer, 'install', '--no-dev', '--no-interaction', '--no-progress', '--prefer-dist', '--optimize-autoloader'], 'Abhängigkeiten installieren', 900],
                 [[$php, 'bin/console', 'doctrine:migrations:migrate', '--no-interaction'], 'Datenbank aktualisieren', 600],
                 [[$php, 'bin/console', 'app:installation:features', '--apply'], 'Kernfunktionen ergänzen', 300],
                 [[$php, 'bin/console', 'cache:clear', '--env=prod', '--no-debug'], 'Produktionscache erneuern', 300],
@@ -95,6 +100,96 @@ final class SoftwareUpdater
             flock($lock, LOCK_UN);
             fclose($lock);
         }
+    }
+
+    private function resolvePhpBinary(): ?string
+    {
+        $candidates = [PHP_BINARY, PHP_BINDIR.'/php'];
+        foreach ($this->pathDirectories() as $directory) {
+            $candidates[] = $directory.'/php';
+        }
+        foreach (['/usr/bin/php', '/usr/local/bin/php', '/opt/cpanel/ea-php/bin/php'] as $candidate) {
+            $candidates[] = $candidate;
+        }
+
+        foreach (array_unique($candidates) as $candidate) {
+            if (is_string($candidate) && $candidate !== '' && is_file($candidate) && is_executable($candidate)) {
+                $process = new Process([$candidate, '--version'], $this->projectDir);
+                $process->setTimeout(10);
+                $process->run();
+                if ($process->isSuccessful()) {
+                    return $candidate;
+                }
+            }
+        }
+        return null;
+    }
+
+    /** @return list<string>|null */
+    private function resolveComposerCommand(string $php): ?array
+    {
+        $configured = trim($this->composerPath);
+        if ($configured !== '') {
+            $configured = str_starts_with($configured, '/') ? $configured : $this->projectDir.'/'.$configured;
+            if (!is_file($configured) || !is_readable($configured)) {
+                throw new \RuntimeException('Der in DICOMA_COMPOSER_PATH konfigurierte Composer ist nicht lesbar: '.$configured);
+            }
+            return $this->composerCommandForPath($php, $configured);
+        }
+
+        $candidates = [
+            $this->projectDir.'/composer.phar',
+            $this->projectDir.'/composer',
+            PHP_BINDIR.'/composer',
+            PHP_BINDIR.'/composer.phar',
+        ];
+        foreach ($this->pathDirectories() as $directory) {
+            $candidates[] = $directory.'/composer';
+        }
+        foreach ([
+            '/usr/local/bin/composer',
+            '/usr/bin/composer',
+            '/opt/cpanel/composer/bin/composer',
+        ] as $candidate) {
+            $candidates[] = $candidate;
+        }
+
+        foreach (array_unique($candidates) as $candidate) {
+            if (!is_string($candidate) || $candidate === '' || !is_file($candidate) || !is_readable($candidate)) {
+                continue;
+            }
+            $command = $this->composerCommandForPath($php, $candidate);
+            if ($command !== null) {
+                return $command;
+            }
+        }
+        return null;
+    }
+
+    /** @return list<string>|null */
+    private function composerCommandForPath(string $php, string $path): ?array
+    {
+        $header = file_get_contents($path, false, null, 0, 256);
+        if (!is_string($header)) {
+            return null;
+        }
+        if (str_starts_with($header, '#!') && !str_contains(strtolower($header), 'php')) {
+            return is_executable($path) ? [$path] : null;
+        }
+        if (str_ends_with($path, '.phar') || str_starts_with(ltrim($header), '<?php') || str_starts_with($header, '#!/')) {
+            return [$php, $path];
+        }
+        return is_executable($path) ? [$path] : null;
+    }
+
+    /** @return list<string> */
+    private function pathDirectories(): array
+    {
+        $path = (string) getenv('PATH');
+        if ($path === '') {
+            return [];
+        }
+        return array_values(array_filter(explode(PATH_SEPARATOR, $path), static fn (string $directory): bool => $directory !== ''));
     }
 
     /** @param list<string> $paths */

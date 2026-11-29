@@ -69,6 +69,38 @@ final class SoftwareUpdaterTest extends TestCase
         $zip->close();
     }
 
+    public function testInstallsWithProjectLocalComposerPhar(): void
+    {
+        $this->archive(['VERSION' => '1.0.4', 'src/app.php' => 'new code']);
+        file_put_contents(
+            $this->root.'/project/composer.phar',
+            "<?php\n\$action = isset(\$argv[1]) ? \$argv[1] : '';\nif (\$action === '--version') { echo 'Composer 2 test'; exit(0); }\nexit(\$action === 'install' ? 0 : 1);\n",
+        );
+
+        $result = $this->updater()->install('1.0.4', '1.0.4', str_repeat('a', 40));
+
+        self::assertSame('1.0.4', trim(file_get_contents($this->root.'/project/VERSION')));
+        self::assertSame('new code', file_get_contents($this->root.'/project/src/app.php'));
+        self::assertStringContainsString('dicoma-', basename($result['backup']));
+    }
+
+    public function testConfiguredComposerPathIsUsedBeforeAutoDetection(): void
+    {
+        $this->archive(['VERSION' => '1.0.4', 'src/app.php' => 'new code']);
+        $composer = $this->root.'/project/tools/composer.phar';
+        mkdir(dirname($composer));
+        file_put_contents(
+            $composer,
+            "<?php\n\$action = isset(\$argv[1]) ? \$argv[1] : '';\nif (\$action === '--version') { echo 'Configured Composer'; exit(0); }\nexit(\$action === 'install' ? 0 : 1);\n",
+        );
+
+        $result = $this->updater($composer)->install('1.0.4', '1.0.4', str_repeat('a', 40));
+
+        self::assertSame('1.0.4', trim(file_get_contents($this->root.'/project/VERSION')));
+        self::assertSame('new code', file_get_contents($this->root.'/project/src/app.php'));
+        self::assertStringContainsString('dicoma-', basename($result['backup']));
+    }
+
     public function testFailedInstallationKeepsOldVersionAndBlocksRetry(): void
     {
         $this->archive(['VERSION' => '1.0.4', 'src/app.php' => 'new code']);
@@ -201,7 +233,7 @@ final class SoftwareUpdaterTest extends TestCase
         self::assertTrue($zip->close());
     }
 
-    private function updater(): SoftwareUpdater
+    private function updater(string $composerPath = ''): SoftwareUpdater
     {
         $connection = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'path' => $this->root.'/project/var/database.sqlite']);
         $connection->executeStatement('CREATE TABLE IF NOT EXISTS example (id INTEGER PRIMARY KEY)');
@@ -212,6 +244,6 @@ final class SoftwareUpdaterTest extends TestCase
                 if (!copy($this->fixture, $destination)) { throw new \RuntimeException('Fixture copy failed.'); }
             }
         };
-        return new SoftwareUpdater($this->root.'/project', new SoftwareBackup($this->root.'/project', $connection), $archive);
+        return new SoftwareUpdater($this->root.'/project', new SoftwareBackup($this->root.'/project', $connection), $archive, $composerPath);
     }
 }

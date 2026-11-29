@@ -47,7 +47,13 @@ deren Ziele müssen separat gesichert werden.
 
 Der Webprozess benötigt Schreibrechte für das Projekt, PHP-CLI, Composer, die
 PHP-Erweiterungen cURL und ZIP sowie `mysqldump` für MySQL/MariaDB oder `pg_dump`
-für PostgreSQL. Ein Git-Repository ist nicht erforderlich. Das Archiv wird über
+für PostgreSQL. Auf Shared-Hosting-Systemen kann der genaue Composer-Pfad in
+`.env.local` festgelegt werden, zum Beispiel
+`DICOMA_COMPOSER_PATH=/opt/cpanel/composer/bin/composer`.
+Relative Pfade werden vom Projektverzeichnis aus aufgelöst. Ohne diese Einstellung
+sucht der Updater nach `composer.phar` oder `composer` im Projekt sowie in PATH-
+und bekannten Systempfaden. Ein Git-Repository ist nicht erforderlich.
+Das Archiv wird über
 HTTPS für den bei der Versionsprüfung ermittelten GitHub-Commit heruntergeladen und
 vor dem Backup geprüft. SQLite wird konsistent per `VACUUM INTO` gesichert.
 Bei parallelen Update-Anfragen gewinnt nur der erste Vorgang.
