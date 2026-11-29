@@ -108,6 +108,9 @@ final class SoftwareUpdater
         $configured = trim($this->phpPath);
         if ($configured !== '') {
             $configured = str_starts_with($configured, '/') ? $configured : $this->projectDir.'/'.$configured;
+            if (!$this->isPathAllowed($configured)) {
+                throw new \RuntimeException('Der in DICOMA_PHP_PATH konfigurierte PHP-Pfad liegt außerhalb der von open_basedir erlaubten Pfade: '.$configured);
+            }
             if ($this->isPhpCliBinary($configured)) {
                 return $configured;
             }
@@ -123,7 +126,7 @@ final class SoftwareUpdater
         }
 
         foreach (array_unique($candidates) as $candidate) {
-            if (is_string($candidate) && $candidate !== '' && $this->isPhpCliBinary($candidate)) {
+            if (is_string($candidate) && $candidate !== '' && $this->isPathAllowed($candidate) && $this->isPhpCliBinary($candidate)) {
                 return $candidate;
             }
         }
@@ -147,6 +150,9 @@ final class SoftwareUpdater
         $configured = trim($this->composerPath);
         if ($configured !== '') {
             $configured = str_starts_with($configured, '/') ? $configured : $this->projectDir.'/'.$configured;
+            if (!$this->isPathAllowed($configured)) {
+                throw new \RuntimeException('Der in DICOMA_COMPOSER_PATH konfigurierte Composer-Pfad liegt außerhalb der von open_basedir erlaubten Pfade: '.$configured);
+            }
             if (!is_file($configured) || !is_readable($configured)) {
                 throw new \RuntimeException('Der in DICOMA_COMPOSER_PATH konfigurierte Composer ist nicht lesbar: '.$configured);
             }
@@ -171,7 +177,8 @@ final class SoftwareUpdater
         }
 
         foreach (array_unique($candidates) as $candidate) {
-            if (!is_string($candidate) || $candidate === '' || !is_file($candidate) || !is_readable($candidate)) {
+            if (!is_string($candidate) || $candidate === '' || !$this->isPathAllowed($candidate)
+                || !is_file($candidate) || !is_readable($candidate)) {
                 continue;
             }
             $command = $this->composerCommandForPath($php, $candidate);
@@ -206,6 +213,26 @@ final class SoftwareUpdater
             return [];
         }
         return array_values(array_filter(explode(PATH_SEPARATOR, $path), static fn (string $directory): bool => $directory !== ''));
+    }
+
+    private function isPathAllowed(string $path): bool
+    {
+        $openBasedir = (string) ini_get('open_basedir');
+        if ($openBasedir === '') {
+            return true;
+        }
+
+        $normalizedPath = rtrim(str_replace('\\', '/', $path), '/');
+        foreach (explode(PATH_SEPARATOR, $openBasedir) as $allowedPath) {
+            $normalizedAllowedPath = rtrim(str_replace('\\', '/', $allowedPath), '/');
+            if ($normalizedAllowedPath === '' || ($normalizedPath !== $normalizedAllowedPath
+                && !str_starts_with($normalizedPath, $normalizedAllowedPath.'/'))) {
+                continue;
+            }
+            return true;
+        }
+
+        return false;
     }
 
     /** @param list<string> $paths */
