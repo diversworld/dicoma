@@ -43,7 +43,7 @@ final class SoftwareUpdaterTest extends TestCase
     public function testInstallsArchiveWithoutGitAfterCreatingBackup(): void
     {
         $this->archive([
-            'VERSION' => "1.0.3\n",
+            'VERSION' => "1.0.4\n",
             '.env' => 'DATABASE_URL=release',
             '.env.local' => 'APP_SECRET=release',
             'src/app.php' => 'new code',
@@ -119,6 +119,16 @@ final class SoftwareUpdaterTest extends TestCase
         self::assertSame('old code', file_get_contents($this->root.'/project/src/app.php'));
         self::assertSame('1.0.3', trim(file_get_contents($this->root.'/project/VERSION')));
         self::assertFileDoesNotExist($this->root.'/project/var/.dicoma-update-failed');
+    }
+
+    public function testReleaseVersionOlderThanTagIsAllowed(): void
+    {
+        $this->archive(['VERSION' => '1.0.3', 'src/app.php' => 'new code']);
+        $result = $this->updater()->install('1.0.4', '1.0.4', str_repeat('a', 40));
+        self::assertSame('1.0.4', trim(file_get_contents($this->root.'/project/VERSION')));
+        self::assertSame('new code', file_get_contents($this->root.'/project/src/app.php'));
+        self::assertFileDoesNotExist($this->root.'/project/var/.dicoma-update-failed');
+        self::assertStringContainsString('dicoma-', basename($result['backup']));
     }
 
     public function testSymlinkedTargetIsRejectedWithoutModifyingIt(): void
