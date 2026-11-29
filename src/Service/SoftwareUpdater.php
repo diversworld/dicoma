@@ -15,6 +15,7 @@ final class SoftwareUpdater
         private readonly SoftwareBackup $backup,
         private readonly SoftwareReleaseArchive $release,
         #[Autowire(env: 'DICOMA_COMPOSER_PATH')] private readonly string $composerPath = '',
+        #[Autowire(env: 'DICOMA_PHP_PATH')] private readonly string $phpPath = '',
     ) {}
 
     /** @return array{backup:string,backupSize:int,version:string} */
@@ -104,6 +105,15 @@ final class SoftwareUpdater
 
     private function resolvePhpBinary(): ?string
     {
+        $configured = trim($this->phpPath);
+        if ($configured !== '') {
+            $configured = str_starts_with($configured, '/') ? $configured : $this->projectDir.'/'.$configured;
+            if ($this->isPhpCliBinary($configured)) {
+                return $configured;
+            }
+            throw new \RuntimeException('Der in DICOMA_PHP_PATH konfigurierte PHP-Pfad ist kein ausführbarer PHP-CLI-Interpreter: '.$configured);
+        }
+
         $candidates = [PHP_BINARY, PHP_BINDIR.'/php'];
         foreach ($this->pathDirectories() as $directory) {
             $candidates[] = $directory.'/php';
@@ -113,16 +123,22 @@ final class SoftwareUpdater
         }
 
         foreach (array_unique($candidates) as $candidate) {
-            if (is_string($candidate) && $candidate !== '' && is_file($candidate) && is_executable($candidate)) {
-                $process = new Process([$candidate, '--version'], $this->projectDir);
-                $process->setTimeout(10);
-                $process->run();
-                if ($process->isSuccessful()) {
-                    return $candidate;
-                }
+            if (is_string($candidate) && $candidate !== '' && $this->isPhpCliBinary($candidate)) {
+                return $candidate;
             }
         }
         return null;
+    }
+
+    private function isPhpCliBinary(string $candidate): bool
+    {
+        if (!is_file($candidate) || !is_executable($candidate)) {
+            return false;
+        }
+        $process = new Process([$candidate, '-r', 'echo PHP_SAPI;'], $this->projectDir);
+        $process->setTimeout(10);
+        $process->run();
+        return $process->isSuccessful() && !str_contains(strtolower(trim($process->getOutput())), 'fpm');
     }
 
     /** @return list<string>|null */

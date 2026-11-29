@@ -101,6 +101,24 @@ final class SoftwareUpdaterTest extends TestCase
         self::assertStringContainsString('dicoma-', basename($result['backup']));
     }
 
+    public function testConfiguredPhpCliPathIsUsedForComposerAndConsole(): void
+    {
+        $this->archive(['VERSION' => '1.0.4', 'src/app.php' => 'new code']);
+        $composer = $this->root.'/project/tools/composer.phar';
+        mkdir(dirname($composer));
+        file_put_contents(
+            $composer,
+            "<?php\n\$action = isset(\$argv[1]) ? \$argv[1] : '';\nif (\$action === '--version') { echo 'Configured Composer'; exit(0); }\nexit(\$action === 'install' ? 0 : 1);\n",
+        );
+        $php = PHP_BINARY;
+
+        $result = $this->updater($composer, $php)->install('1.0.4', '1.0.4', str_repeat('a', 40));
+
+        self::assertSame('1.0.4', trim(file_get_contents($this->root.'/project/VERSION')));
+        self::assertSame('new code', file_get_contents($this->root.'/project/src/app.php'));
+        self::assertStringContainsString('dicoma-', basename($result['backup']));
+    }
+
     public function testFailedInstallationKeepsOldVersionAndBlocksRetry(): void
     {
         $this->archive(['VERSION' => '1.0.4', 'src/app.php' => 'new code']);
@@ -233,7 +251,7 @@ final class SoftwareUpdaterTest extends TestCase
         self::assertTrue($zip->close());
     }
 
-    private function updater(string $composerPath = ''): SoftwareUpdater
+    private function updater(string $composerPath = '', string $phpPath = ''): SoftwareUpdater
     {
         $connection = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'path' => $this->root.'/project/var/database.sqlite']);
         $connection->executeStatement('CREATE TABLE IF NOT EXISTS example (id INTEGER PRIMARY KEY)');
@@ -244,6 +262,6 @@ final class SoftwareUpdaterTest extends TestCase
                 if (!copy($this->fixture, $destination)) { throw new \RuntimeException('Fixture copy failed.'); }
             }
         };
-        return new SoftwareUpdater($this->root.'/project', new SoftwareBackup($this->root.'/project', $connection), $archive, $composerPath);
+        return new SoftwareUpdater($this->root.'/project', new SoftwareBackup($this->root.'/project', $connection), $archive, $composerPath, $phpPath);
     }
 }

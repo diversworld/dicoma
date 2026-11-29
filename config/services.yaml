@@ -12,6 +12,7 @@ parameters:
     env(DICOMA_CLAMAV_COMMAND): ''
     env(DICOMA_UPDATE_REPOSITORY): 'diversworld/dicoma'
     env(DICOMA_COMPOSER_PATH): ''
+    env(DICOMA_PHP_PATH): ''
     site.themes:
         airspace:
             layout: 'themes/airspace/layout.html.twig'
