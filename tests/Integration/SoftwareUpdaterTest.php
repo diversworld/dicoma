@@ -119,6 +119,33 @@ final class SoftwareUpdaterTest extends TestCase
         self::assertStringContainsString('dicoma-', basename($result['backup']));
     }
 
+    public function testPhpFpmWithSuccessfulExitIsRejectedBeforeBackupOrInstallation(): void
+    {
+        $this->archive(['VERSION' => '1.0.4', 'src/app.php' => 'new code']);
+        $fpm = $this->root.'/commands/php-fpm';
+        file_put_contents($fpm, "#!/bin/sh\necho 'Usage: php-fpm' >&2\nexit 0\n");
+        chmod($fpm, 0755);
+        try {
+            $this->updater('', $fpm)->install('1.0.4', '1.0.4', str_repeat('a', 40));
+            self::fail('A successful FPM process must not be accepted as PHP CLI.');
+        } catch (\RuntimeException $exception) {
+            self::assertStringContainsString('kein ausführbarer PHP-CLI-Interpreter', $exception->getMessage());
+        }
+        self::assertSame('old code', file_get_contents($this->root.'/project/src/app.php'));
+        self::assertSame('1.0.3', trim(file_get_contents($this->root.'/project/VERSION')));
+        self::assertFileDoesNotExist($this->root.'/project/var/.dicoma-update-failed');
+    }
+
+    public function testPhpCgiIsRejectedBeforeBackupOrInstallation(): void
+    {
+        $this->archive(['VERSION' => '1.0.4', 'src/app.php' => 'new code']);
+        $cgi = $this->root.'/commands/php-cgi';
+        file_put_contents($cgi, "#!/bin/sh\nprintf 'DICOMA_PHP_SAPI:cgi-fcgi'\nexit 0\n");
+        chmod($cgi, 0755);
+        $this->expectExceptionMessage('kein ausführbarer PHP-CLI-Interpreter');
+        $this->updater('', $cgi)->install('1.0.4', '1.0.4', str_repeat('a', 40));
+    }
+
     public function testFailedInstallationKeepsOldVersionAndBlocksRetry(): void
     {
         $this->archive(['VERSION' => '1.0.4', 'src/app.php' => 'new code']);

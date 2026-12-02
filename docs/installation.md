@@ -56,6 +56,9 @@ nur auf die Composer-Datei zeigen; PHP-CLI und Composer müssen getrennt konfigu
 werden. Ohne diese Einstellungen sucht der Updater nach `composer.phar` oder
 `composer` und nach einem ausführbaren PHP-CLI-Interpreter in PATH- und bekannten
 Systempfaden. Ein Git-Repository ist nicht erforderlich.
+Der PHP-Pfad muss auf die PHP-CLI zeigen, nicht auf `php-fpm` oder `php-cgi`.
+Bei einer Fehlermeldung zu `DICOMA_PHP_PATH` den CLI-Pfad des Hosters eintragen;
+die Prüfung erfolgt vor Backup und Installation.
 Das Archiv wird über
 HTTPS für den bei der Versionsprüfung ermittelten GitHub-Commit heruntergeladen und
 vor dem Backup geprüft. SQLite wird konsistent per `VACUUM INTO` gesichert.

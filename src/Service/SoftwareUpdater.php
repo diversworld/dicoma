@@ -114,7 +114,7 @@ final class SoftwareUpdater
             if ($this->isPhpCliBinary($configured)) {
                 return $configured;
             }
-            throw new \RuntimeException('Der in DICOMA_PHP_PATH konfigurierte PHP-Pfad ist kein ausführbarer PHP-CLI-Interpreter: '.$configured);
+            throw new \RuntimeException('Der in DICOMA_PHP_PATH konfigurierte PHP-Pfad ist kein ausführbarer PHP-CLI-Interpreter. PHP-FPM und PHP-CGI sind nicht geeignet: '.$configured);
         }
 
         $candidates = [PHP_BINARY, PHP_BINDIR.'/php'];
@@ -138,10 +138,10 @@ final class SoftwareUpdater
         if (!is_file($candidate) || !is_executable($candidate)) {
             return false;
         }
-        $process = new Process([$candidate, '-r', 'echo PHP_SAPI;'], $this->projectDir);
+        $process = new Process([$candidate, '-r', 'echo "DICOMA_PHP_SAPI:", PHP_SAPI;'], $this->projectDir);
         $process->setTimeout(10);
         $process->run();
-        return $process->isSuccessful() && !str_contains(strtolower(trim($process->getOutput())), 'fpm');
+        return $process->isSuccessful() && trim($process->getOutput()) === 'DICOMA_PHP_SAPI:cli';
     }
 
     /** @return list<string>|null */
