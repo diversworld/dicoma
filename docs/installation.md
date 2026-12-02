@@ -76,6 +76,13 @@ Die Installation ist weder eine atomare Bereitstellung noch ein Wartungsmodus.
 Bei einem Abbruch nach Beginn der Installation ist das Backup vor einem erneuten
 Versuch wiederherzustellen.
 
+Auf einem öffentlich erreichbaren Server muss `APP_DEBUG=0` auch in den
+Hosting-Umgebungsvariablen und lokalen Overrides gelten. Produktions-Caches nur
+im Wartungsfenster mit der zur Webanwendung passenden PHP-CLI neu aufbauen.
+Andernfalls können laufende Anfragen noch Dateien eines bereits ersetzten
+Containers benötigen. Ein Cache-Neuaufbau ersetzt keine Wiederherstellung eines
+unvollständigen Updates.
+
 Die Folgemigration `Version20261130231000` gleicht Indexnamen und den
 Doctrine-Typkommentar einer Freigabezeit ab, ohne Datensätze zu ändern. Sie prüft
 die erwarteten Index- und Spaltendefinitionen vor den DDL-Änderungen und bricht
