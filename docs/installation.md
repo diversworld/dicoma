@@ -77,7 +77,10 @@ Bei einem Abbruch nach Beginn der Installation ist das Backup vor einem erneuten
 Versuch wiederherzustellen.
 
 Auf einem öffentlich erreichbaren Server muss `APP_DEBUG=0` auch in den
-Hosting-Umgebungsvariablen und lokalen Overrides gelten. Produktions-Caches nur
+Hosting-Umgebungsvariablen, lokalen Overrides und gegebenenfalls in einer
+kompilierten `.env.local.php` gelten. Das Update überschreibt bestehende
+`.env`-Dateien nicht; deren Debug-Einstellung muss gegebenenfalls separat
+korrigiert werden. Produktions-Caches nur
 im Wartungsfenster mit der zur Webanwendung passenden PHP-CLI neu aufbauen.
 Andernfalls können laufende Anfragen noch Dateien eines bereits ersetzten
 Containers benötigen. Ein Cache-Neuaufbau ersetzt keine Wiederherstellung eines

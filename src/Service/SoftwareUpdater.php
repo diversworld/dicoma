@@ -315,7 +315,7 @@ final class SoftwareUpdater
         if (!$process->isSuccessful()) {
             $error = trim($process->getErrorOutput());
             if ($error === '') { $error = trim($process->getOutput()); }
-            throw new \RuntimeException($label.' fehlgeschlagen'.($error !== '' ? ': '.mb_substr($error, 0, 1000) : '.'));
+            throw new \RuntimeException($label.' fehlgeschlagen'.($error !== '' ? ': '.mb_substr($error, -1000) : '.'));
         }
         return $process->getOutput();
     }

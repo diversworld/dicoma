@@ -178,6 +178,29 @@ final class SoftwareUpdaterTest extends TestCase
         $this->updater()->install('1.0.4', '1.0.4', str_repeat('a', 40));
     }
 
+    public function testMigrationFailureIncludesTheErrorAfterLongDeprecationOutput(): void
+    {
+        $this->archive([
+            'VERSION' => '1.0.4',
+            'bin/console' => <<<'PHP'
+                <?php
+                if (($argv[1] ?? '') === 'doctrine:migrations:migrate') {
+                    fwrite(STDERR, str_repeat("Deprecated notice\n", 100)."SQLSTATE: migration failed\n");
+                    exit(1);
+                }
+                PHP,
+        ]);
+
+        try {
+            $this->updater()->install('1.0.4', '1.0.4', str_repeat('a', 40));
+            self::fail('A failed migration must fail the update.');
+        } catch (\RuntimeException $exception) {
+            self::assertStringContainsString('Datenbank aktualisieren fehlgeschlagen', $exception->getMessage());
+            self::assertStringContainsString('SQLSTATE: migration failed', $exception->getMessage());
+        }
+        self::assertFileExists($this->root.'/project/var/.dicoma-update-failed');
+    }
+
     public function testUnsafeArchiveIsRejectedBeforeBackupOrInstallation(): void
     {
         $this->archive(['VERSION' => '1.0.4', '../outside.php' => 'unsafe']);
