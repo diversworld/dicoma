@@ -60,13 +60,16 @@ final class SoftwareUpdater
             }
             $php = $this->resolvePhpBinary();
             if ($php === null) {
-                throw new \RuntimeException('Die PHP-CLI ist nicht verfügbar. Es konnte kein ausführbarer PHP-Interpreter gefunden werden.');
+                throw new \RuntimeException('Die PHP-CLI ist nicht verfügbar. Bitte den ausführbaren CLI-Interpreter in DICOMA_PHP_PATH konfigurieren; PHP-FPM und PHP-CGI sind nicht geeignet.');
             }
             $composer = $this->resolveComposerCommand($php);
             if ($composer === null) {
                 throw new \RuntimeException('Composer ist nicht verfügbar. Installieren Sie Composer oder legen Sie composer.phar im Projektverzeichnis ab.');
             }
-            $this->run([...$composer, '--version'], 'Composer prüfen');
+            $composerVersion = $this->run([...$composer, '--version', '--no-ansi'], 'Composer prüfen');
+            if (!preg_match('/^Composer version \S+/m', $composerVersion)) {
+                throw new \RuntimeException('Composer prüfen fehlgeschlagen: Der konfigurierte oder gefundene Befehl meldet keine gültige Composer-Version. Bitte DICOMA_COMPOSER_PATH prüfen.');
+            }
             $this->run([$php, 'bin/console', 'about'], 'PHP-CLI prüfen');
             $this->validateDestinations($paths);
             $backupResult = $this->backup->create();
@@ -117,11 +120,22 @@ final class SoftwareUpdater
             throw new \RuntimeException('Der in DICOMA_PHP_PATH konfigurierte PHP-Pfad ist kein ausführbarer PHP-CLI-Interpreter. PHP-FPM und PHP-CGI sind nicht geeignet: '.$configured);
         }
 
+        $version = PHP_MAJOR_VERSION.'.'.PHP_MINOR_VERSION;
+        $compactVersion = PHP_MAJOR_VERSION.PHP_MINOR_VERSION;
         $candidates = [PHP_BINARY, PHP_BINDIR.'/php'];
         foreach ($this->pathDirectories() as $directory) {
+            $candidates[] = $directory.'/php'.$version;
             $candidates[] = $directory.'/php';
         }
-        foreach (['/usr/bin/php', '/usr/local/bin/php', '/opt/cpanel/ea-php/bin/php'] as $candidate) {
+        foreach ([
+            '/usr/bin/php'.$version,
+            '/usr/bin/php',
+            '/usr/local/bin/php',
+            '/opt/alt/php'.$compactVersion.'/usr/bin/php',
+            '/opt/cpanel/ea-php'.$compactVersion.'/root/usr/bin/php',
+            '/opt/cpanel/ea-php/bin/php',
+            '/opt/plesk/php/'.$version.'/bin/php',
+        ] as $candidate) {
             $candidates[] = $candidate;
         }
 

@@ -28,7 +28,7 @@ final class SoftwareUpdaterTest extends TestCase
         file_put_contents($this->root.'/project/.env.local', 'APP_SECRET=local');
         file_put_contents($this->root.'/project/src/app.php', 'old code');
         file_put_contents($this->root.'/project/bin/console', "<?php exit(0);\n");
-        file_put_contents($this->root.'/commands/composer', "#!/bin/sh\nif [ -f fail-composer ] && [ \"\$1\" != '--version' ]; then exit 1; fi\nexit 0\n");
+        file_put_contents($this->root.'/commands/composer', "#!/bin/sh\nif [ \"\$1\" = '--version' ]; then echo 'Composer version 2.0.0'; exit 0; fi\nif [ -f fail-composer ]; then exit 1; fi\nexit 0\n");
         chmod($this->root.'/commands/composer', 0755);
         $this->oldPath = (string) getenv('PATH');
         putenv('PATH='.$this->root.'/commands:'.$this->oldPath);
@@ -74,7 +74,7 @@ final class SoftwareUpdaterTest extends TestCase
         $this->archive(['VERSION' => '1.0.4', 'src/app.php' => 'new code']);
         file_put_contents(
             $this->root.'/project/composer.phar',
-            "<?php\n\$action = isset(\$argv[1]) ? \$argv[1] : '';\nif (\$action === '--version') { echo 'Composer 2 test'; exit(0); }\nexit(\$action === 'install' ? 0 : 1);\n",
+            "<?php\n\$action = isset(\$argv[1]) ? \$argv[1] : '';\nif (\$action === '--version') { echo 'Composer version 2.0.0'; exit(0); }\nexit(\$action === 'install' ? 0 : 1);\n",
         );
 
         $result = $this->updater()->install('1.0.4', '1.0.4', str_repeat('a', 40));
@@ -91,7 +91,7 @@ final class SoftwareUpdaterTest extends TestCase
         mkdir(dirname($composer));
         file_put_contents(
             $composer,
-            "<?php\n\$action = isset(\$argv[1]) ? \$argv[1] : '';\nif (\$action === '--version') { echo 'Configured Composer'; exit(0); }\nexit(\$action === 'install' ? 0 : 1);\n",
+            "<?php\n\$action = isset(\$argv[1]) ? \$argv[1] : '';\nif (\$action === '--version') { echo 'Composer version 2.0.0'; exit(0); }\nexit(\$action === 'install' ? 0 : 1);\n",
         );
 
         $result = $this->updater($composer)->install('1.0.4', '1.0.4', str_repeat('a', 40));
@@ -108,7 +108,7 @@ final class SoftwareUpdaterTest extends TestCase
         mkdir(dirname($composer));
         file_put_contents(
             $composer,
-            "<?php\n\$action = isset(\$argv[1]) ? \$argv[1] : '';\nif (\$action === '--version') { echo 'Configured Composer'; exit(0); }\nexit(\$action === 'install' ? 0 : 1);\n",
+            "<?php\n\$action = isset(\$argv[1]) ? \$argv[1] : '';\nif (\$action === '--version') { echo 'Composer version 2.0.0'; exit(0); }\nexit(\$action === 'install' ? 0 : 1);\n",
         );
         $php = PHP_BINARY;
 
@@ -144,6 +144,22 @@ final class SoftwareUpdaterTest extends TestCase
         chmod($cgi, 0755);
         $this->expectExceptionMessage('kein ausführbarer PHP-CLI-Interpreter');
         $this->updater('', $cgi)->install('1.0.4', '1.0.4', str_repeat('a', 40));
+    }
+
+    public function testPhpFpmCannotBeMistakenForComposer(): void
+    {
+        $this->archive(['VERSION' => '1.0.4', 'src/app.php' => 'new code']);
+        $fpm = $this->root.'/commands/fpm';
+        file_put_contents($fpm, "#!/bin/sh\necho 'PHP 8.4.0 (fpm-fcgi)'\nexit 0\n");
+        chmod($fpm, 0755);
+        try {
+            $this->updater($fpm)->install('1.0.4', '1.0.4', str_repeat('a', 40));
+            self::fail('A PHP-FPM version response must not be accepted as Composer.');
+        } catch (\RuntimeException $exception) {
+            self::assertStringContainsString('keine gültige Composer-Version', $exception->getMessage());
+        }
+        self::assertSame('old code', file_get_contents($this->root.'/project/src/app.php'));
+        self::assertFileDoesNotExist($this->root.'/project/var/.dicoma-update-failed');
     }
 
     public function testFailedInstallationKeepsOldVersionAndBlocksRetry(): void
