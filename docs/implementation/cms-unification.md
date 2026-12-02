@@ -13,12 +13,24 @@ Die Anwendung verwendet ab diesem Stand genau einen Erstellungsweg für neue
   referenzieren. Dessen bestehende Ausbildung-/Turnierlogik wird nicht
   dupliziert.
 - Vorhandene `WebsitePublication(kind=event)` bleiben ausschließlich als
-  Legacy-Bestand les- und bearbeitbar. Über die Redaktion können keine neuen
+  Legacy-Bestand les-, bearbeit- und löschbar. Über die Redaktion können keine neuen
   solchen Doppel-Ereignisse angelegt werden.
 
 ## CMS-Struktur
 
+- Impressum und Datenschutzerklärung sind dauerhaft über `/impressum` und
+  `/datenschutz` erreichbar und über „Rechtsseiten“ in EasyAdmin bearbeitbar.
+  Sie sind nicht lösch- oder deaktivierbar. Fehlende Texte werden deutlich
+  angezeigt; der Verein muss sie selbst eintragen und rechtlich prüfen.
+  Die Migration legt für bestehende Vereine leere Einträge an; für später
+  angelegte Vereine können fehlende Einträge im CRUD erstellt werden.
+  Ein Rückrollen der Migration löscht diese Texte. Die Migration wurde mit
+  synthetischen Daten in einer isolierten MariaDB vorwärts, rückwärts und
+  erneut vorwärts geprüft.
 - `WebsitePublication(kind=page)` bildet Seiten und Unterseiten.
+- Website-Seiten und Artikel/Neuigkeiten werden in getrennten EasyAdmin-CRUDs
+  verwaltet. Die bestehenden Redaktionsformulare, Rechte- und Versionsprüfungen
+  sowie Alt-URLs bleiben erhalten.
 - Eine Seite hat Sortierreihenfolge, Menüsichtbarkeit und optionale Sparte.
 - Hauptseiten und erste Unterseiten erscheinen im öffentlichen Menü als
   Dropdown.
@@ -28,6 +40,38 @@ Die Anwendung verwendet ab diesem Stand genau einen Erstellungsweg für neue
 - Jede Seite zeigt ihre sichtbaren Unterseiten und zugeordneten Artikel.
 - Nur veröffentlichte, fällige und einer aktiven Sparte zugeordnete Inhalte
   erscheinen öffentlich.
+- Berechtigte können Seiten, Artikel und Altankündigungen nach Bestätigung
+  löschen. Die Löschung ist gesperrt, solange Unterseiten, Artikel oder die
+  Website-Anzeigeeinstellungen auf eine Seite verweisen. Die Abhängigkeiten
+  müssen vorher entfernt werden; beim Löschen einer Seite wird das öffentliche
+  Seitenmenü invalidiert.
+- Buchbare Veranstaltungen können nach Bestätigung gelöscht werden, sofern
+  keine Anmeldungen, Zahlungen, Dokumente oder Serientermine davon abhängen.
+  Andernfalls bleibt die Veranstaltung erhalten und die Sperrgründe werden
+  angezeigt. Eine Absage bleibt ein separater Vorgang.
+- Löschaktionen prüfen Vereinszuordnung, Berechtigung und CSRF-Token erneut;
+  redaktionelle Inhalte prüfen zusätzlich ihre Version. Rechtsseiten bleiben
+  dauerhaft erhalten und sind von der Löschfunktion ausgenommen.
+
+## Erweiterung zum vollständigen CMS: Zwischenstand
+
+Die Rechtsseiten, Vereinsseiten-Zuordnung, Redaktions-CRUDs und die
+Portal-Freigabe für interne Nachrichten sind Teile der Erweiterung, nicht deren
+Abschluss. Die Nachrichtenfreigabe verbirgt Links und sperrt direkte Aufrufe;
+bestehende Fachberechtigungen gelten zusätzlich.
+Ein umfassender Freigabekatalog für öffentliche und angemeldete Bereiche,
+die konfigurierbare Navigation sowie die vollständige Prüfung und Sperre
+direkter Aufrufe und Aktionen fehlen weiterhin. Bisherige Freigaben bleiben
+davon unverändert. Rechtstexte sind nicht vorhanden und müssen vom Verein
+eingetragen und geprüft werden; die Platzhalter stellen keine Rechtsberatung
+oder rechtliche Abnahme dar.
+
+Der Website-Einstellungstest und gezielte Rollen- und Freigabeprüfungen
+bestanden isoliert. Die Löschwege und Redaktions-CRUDs wurden mit synthetischen
+SQLite-Daten geprüft. Der zuletzt gelesene Migrationsstatus der laufenden
+Umgebung meldet keine ausstehenden Migrationen; in diesem Arbeitsschritt wurde
+keine Migration ausgeführt. Der Schema-Abgleich und die vollständige
+Freigabeprüfung bleiben gesondert abzuschließen.
 
 ## EasyAdmin-UX
 

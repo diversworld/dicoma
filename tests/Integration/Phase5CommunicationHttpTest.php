@@ -12,6 +12,7 @@ use App\Entity\ClubFunction;
 use App\Entity\ClubFunctionAssignment;
 use App\Entity\Courses;
 use App\Entity\DivisionRoleAssignment;
+use App\Entity\FrontendPublication;
 use App\Entity\InternalMessage;
 use App\Entity\InternalMessageRecipient;
 use App\Entity\Member;
@@ -61,6 +62,9 @@ final class Phase5CommunicationHttpTest extends WebTestCase
         $this->club = (new Club())->setName('Kommunikationsverein');
         $this->em->persist($this->club);
         $this->em->flush();
+        $publication = new FrontendPublication($this->club);
+        $publication->setPortalEnabled(true);
+        $this->em->persist($publication); $this->em->flush();
         $this->sender = $this->account('sender');
         $this->recipient = $this->account('recipient');
         $this->outsider = $this->account('outsider');

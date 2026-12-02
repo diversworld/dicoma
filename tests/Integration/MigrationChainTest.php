@@ -70,6 +70,213 @@ final class MigrationChainTest extends TestCase
         $this->migrate('20261016194500');
     }
 
+    public function testIndexAndApprovalMetadataAlignmentPreservesExistingRecords(): void
+    {
+        $previous = '0';
+        foreach ($this->factory()->getMigrationPlanCalculator()->getMigrations()->getItems() as $migration) {
+            $version = (string) $migration->getVersion();
+            if ($version === 'DoctrineMigrations\\Version20261130231000') {
+                break;
+            }
+            $previous = $version;
+        }
+        self::assertNotSame('0', $previous);
+        $this->migrate($previous);
+
+        $club = $this->createClub();
+        $this->connection->insert('user', ['user' => 'schema-test', 'email' => 'schema@example.invalid', 'roles' => '[]', 'password' => 'unused', 'is_verified' => 1]);
+        $user = (int) $this->connection->lastInsertId();
+        $this->connection->insert('membership_application', [
+            'club_id' => $club, 'firstname' => 'Test', 'lastname' => 'Person', 'email' => 'member@example.invalid',
+            'birthday' => '1990-01-01', 'street' => 'Test street', 'postal_code' => '12345', 'city' => 'Test city',
+            'status' => 'submitted', 'submitted_at' => '2026-11-20 10:00:00',
+        ]);
+        $application = (int) $this->connection->lastInsertId();
+        $this->connection->insert('membership_application_approval', [
+            'application_id' => $application, 'reviewer_id' => $user, 'reviewer_name' => 'Reviewer',
+            'note' => 'Keep approval', 'approved_at' => '2026-11-21 11:12:13',
+        ]);
+        $this->connection->insert('club_document', [
+            'club_id' => $club, 'created_by_id' => $user, 'title' => 'Document', 'category' => 'other',
+            'status' => 'draft', 'member_visible' => 0, 'created_at' => '2026-11-20 10:00:00',
+        ]);
+        $document = (int) $this->connection->lastInsertId();
+        $documentVersion = [
+            'document_id' => $document, 'uploaded_by_id' => $user, 'approved_by_id' => $user,
+            'version' => 1, 'storage_name' => 'synthetic', 'original_name' => 'test.pdf',
+            'mime_type' => 'application/pdf', 'size' => 123, 'uploaded_at' => '2026-11-20 10:00:00',
+            'approved_at' => '2026-11-21 11:12:13',
+        ];
+        $this->connection->insert('club_document_version', $documentVersion);
+        $this->connection->insert('board_meeting', [
+            'club_id' => $club, 'created_by_id' => $user, 'title' => 'Meeting',
+            'starts_at' => '2026-11-20 10:00:00', 'status' => 'planned', 'created_at' => '2026-11-19 10:00:00',
+        ]);
+        $meeting = (int) $this->connection->lastInsertId();
+        $this->connection->insert('board_meeting_participant', ['meeting_id' => $meeting, 'user_id' => $user]);
+        $this->connection->insert('finance_account', [
+            'club_id' => $club, 'code' => 'A', 'name' => 'Cash', 'type' => 'asset', 'active' => 1,
+            'created_at' => '2026-11-20 10:00:00',
+        ]);
+        $debit = (int) $this->connection->lastInsertId();
+        $this->connection->insert('finance_account', [
+            'club_id' => $club, 'code' => 'B', 'name' => 'Income', 'type' => 'income', 'active' => 1,
+            'created_at' => '2026-11-20 10:00:00',
+        ]);
+        $credit = (int) $this->connection->lastInsertId();
+        $transaction = [
+            'club_id' => $club, 'debit_account_id' => $debit, 'credit_account_id' => $credit,
+            'effective_at' => '2026-11-20', 'amount_cents' => 1234, 'description' => 'Keep transaction',
+            'source_key' => 'synthetic-1', 'actor' => 'Reviewer', 'created_at' => '2026-11-20 10:00:00',
+        ];
+        $this->connection->insert('finance_transaction', $transaction);
+        $firstTransaction = (int) $this->connection->lastInsertId();
+        $transaction['source_key'] = 'synthetic-2';
+        $this->connection->insert('finance_transaction', $transaction);
+        $this->connection->update('finance_transaction', ['reversed_by_id' => (int) $this->connection->lastInsertId()], ['id' => $firstTransaction]);
+        $this->connection->insert('privacy_policy', ['club_id' => $club]);
+
+        $tables = ['club', 'user', 'membership_application', 'membership_application_approval', 'club_document', 'club_document_version', 'board_meeting', 'board_meeting_participant', 'finance_account', 'finance_transaction', 'privacy_policy'];
+        $records = [];
+        foreach ($tables as $table) {
+            $records[$table] = $this->connection->fetchAllAssociative('SELECT * FROM ' . $this->connection->quoteIdentifier($table));
+        }
+        $before = $this->connection->createSchemaManager()->introspectSchema();
+        $config = ORMSetup::createAttributeMetadataConfiguration([dirname(__DIR__, 2) . '/src/Entity'], true);
+        $config->setNamingStrategy(new UnderscoreNamingStrategy(CASE_LOWER, true));
+        $validator = new SchemaValidator(EntityManager::create($this->connection, $config));
+        $beforeDiff = $validator->getUpdateSchemaList();
+        self::assertNotEmpty(array_filter($beforeDiff, static fn (string $sql): bool => str_contains($sql, 'membership_application_approval')));
+        self::assertNotEmpty(array_filter($beforeDiff, static fn (string $sql): bool => str_contains($sql, 'sepa_direct_debit_item')));
+        self::assertEmpty(array_filter($beforeDiff, static fn (string $sql): bool => str_contains($sql, 'DROP INDEX UNIQ_CLUB_DOCUMENT_VERSION')));
+
+        $this->connection->executeStatement('ALTER TABLE board_task RENAME INDEX fk_board_task_resolution TO idx_unexpected_resolution');
+        try {
+            $this->migrate('20261130231000');
+            self::fail('An unexpected index must abort before any DDL.');
+        } catch (AbortMigration $exception) {
+            self::assertStringContainsString('board_task', $exception->getMessage());
+        }
+        self::assertTrue($this->connection->createSchemaManager()->introspectTable('sepa_direct_debit_item')->hasIndex('fk_sepa_item_charge'));
+        $this->connection->executeStatement('ALTER TABLE board_task RENAME INDEX idx_unexpected_resolution TO fk_board_task_resolution');
+        $this->connection->executeStatement("ALTER TABLE membership_application_approval MODIFY approved_at DATETIME(6) NOT NULL");
+        try {
+            $this->migrate('20261130231000');
+            self::fail('Unexpected timestamp precision must abort before any DDL.');
+        } catch (AbortMigration $exception) {
+            self::assertStringContainsString('approved_at', $exception->getMessage());
+        }
+        self::assertTrue($this->connection->createSchemaManager()->introspectTable('sepa_direct_debit_item')->hasIndex('fk_sepa_item_charge'));
+        $this->connection->executeStatement("ALTER TABLE membership_application_approval MODIFY approved_at DATETIME NOT NULL");
+        $this->connection->executeStatement('ALTER TABLE sepa_direct_debit_item RENAME INDEX fk_sepa_item_charge TO IDX_EE77BE6355284914');
+
+        $this->migrate('20261130231000');
+        $after = $this->connection->createSchemaManager()->introspectSchema();
+        $affected = ['sepa_direct_debit_item', 'sepa_direct_debit_batch', 'finance_annual_close', 'finance_transaction', 'board_meeting', 'board_meeting_participant', 'privacy_policy', 'club_document_version', 'club_document', 'membership_policy', 'membership_application_approval', 'board_resolution', 'board_task'];
+        $afterDiff = $validator->getUpdateSchemaList();
+        foreach ($affected as $table) {
+            self::assertEmpty(array_filter($afterDiff, static fn (string $sql): bool => preg_match('/\b' . preg_quote($table, '/') . '\b/i', $sql) === 1), $table);
+        }
+        foreach ($tables as $table) {
+            self::assertSame($records[$table], $this->connection->fetchAllAssociative('SELECT * FROM ' . $this->connection->quoteIdentifier($table)));
+        }
+        try {
+            $this->connection->insert('club_document_version', $documentVersion);
+            self::fail('Duplicate document versions must remain forbidden.');
+        } catch (\Doctrine\DBAL\Exception\UniqueConstraintViolationException) {
+            self::assertSame(1, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM club_document_version'));
+        }
+        try {
+            $this->connection->delete('user', ['id' => $user]);
+            self::fail('Referenced users must remain protected by foreign keys.');
+        } catch (\Doctrine\DBAL\Exception\ForeignKeyConstraintViolationException) {
+            self::assertSame(1, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM `user` WHERE id = ?', [$user]));
+        }
+
+        $this->migrate($previous);
+        self::assertSame([], $this->schemaChangesTo($before));
+        $this->migrate('20261130231000');
+        self::assertSame([], $this->schemaChangesTo($after));
+        foreach ($tables as $table) {
+            self::assertSame($records[$table], $this->connection->fetchAllAssociative('SELECT * FROM ' . $this->connection->quoteIdentifier($table)));
+        }
+    }
+
+    public function testWebsiteSettingsAndPortalPublicationMigrationsPreserveExistingClubs(): void
+    {
+        $this->migrate('20261130160000');
+        $first = $this->createClub();
+        $second = $this->createClub();
+        $this->connection->insert('website_display_settings', ['club_id' => $first, 'articles_per_page' => 17, 'events_per_page' => 23]);
+        $this->connection->insert('website_publication', [
+            'club_id' => $first, 'kind' => 'page', 'title' => 'Existing page', 'summary' => 'Summary',
+            'body' => 'Keep content', 'published' => 1, 'publish_at' => '2026-11-20 12:00:00',
+            'location' => '', 'history' => '[]',
+        ]);
+        $clubs = $this->connection->fetchAllAssociative('SELECT * FROM club ORDER BY id');
+        $settings = $this->connection->fetchAllAssociative('SELECT * FROM website_display_settings ORDER BY club_id');
+        $publications = $this->connection->fetchAllAssociative('SELECT * FROM website_publication ORDER BY id');
+
+        $this->migrate('20261130170000');
+        $upgradedSettings = $this->connection->fetchAllAssociative('SELECT * FROM website_display_settings ORDER BY club_id');
+        self::assertNull($upgradedSettings[0]['club_page_id']);
+        unset($upgradedSettings[0]['club_page_id']);
+        self::assertSame($settings, $upgradedSettings);
+        self::assertSame($clubs, $this->connection->fetchAllAssociative('SELECT * FROM club ORDER BY id'));
+        self::assertSame($publications, $this->connection->fetchAllAssociative('SELECT * FROM website_publication ORDER BY id'));
+
+        $table = $this->connection->createSchemaManager()->introspectTable('website_display_settings');
+        self::assertSame(['club_page_id'], $table->getIndex('IDX_3144C18010EC666')->getColumns());
+        $clubPageForeignKeys = array_values(array_filter($table->getForeignKeys(), static fn ($fk): bool => $fk->getLocalColumns() === ['club_page_id']));
+        self::assertCount(1, $clubPageForeignKeys);
+        self::assertSame('website_publication', $clubPageForeignKeys[0]->getForeignTableName());
+        self::assertSame(['id'], $clubPageForeignKeys[0]->getForeignColumns());
+        self::assertSame('SET NULL', strtoupper($clubPageForeignKeys[0]->onDelete()));
+
+        $this->migrate('20261130180000');
+        self::assertSame(
+            [['club_id' => $first, 'feature_key' => 'messages', 'portal_enabled' => 1], ['club_id' => $second, 'feature_key' => 'messages', 'portal_enabled' => 1]],
+            $this->connection->fetchAllAssociative('SELECT club_id, feature_key, portal_enabled FROM frontend_publication ORDER BY club_id')
+        );
+        self::assertSame($clubs, $this->connection->fetchAllAssociative('SELECT * FROM club ORDER BY id'));
+        self::assertSame($publications, $this->connection->fetchAllAssociative('SELECT * FROM website_publication ORDER BY id'));
+        self::assertNull($this->connection->fetchOne('SELECT club_page_id FROM website_display_settings WHERE club_id = ?', [$first]));
+        $later = $this->createClub();
+        self::assertSame(0, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM frontend_publication WHERE club_id = ?', [$later]));
+        self::assertFalse((new \App\Entity\FrontendPublication(new \App\Entity\Club()))->isPortalEnabled());
+
+        $config = ORMSetup::createAttributeMetadataConfiguration([dirname(__DIR__, 2) . '/src/Entity'], true);
+        $config->setNamingStrategy(new UnderscoreNamingStrategy(CASE_LOWER, true));
+        $validator = new SchemaValidator(EntityManager::create($this->connection, $config));
+        foreach (['website_display_settings', 'frontend_publication'] as $name) {
+            self::assertEmpty(array_filter($validator->getUpdateSchemaList(), static fn (string $sql): bool => preg_match('/\b' . preg_quote($name, '/') . '\b/i', $sql) === 1), $name);
+        }
+    }
+
+    public function testLegalPageUpgradeSeedsExistingClubsAndCanBeReapplied(): void
+    {
+        $this->migrate('20261127130000');
+        $first = $this->createClub();
+        $second = $this->createClub();
+        $before = $this->connection->fetchAllAssociative('SELECT * FROM club ORDER BY id');
+        $this->migrate('latest');
+        self::assertSame($before, $this->connection->fetchAllAssociative('SELECT * FROM club ORDER BY id'));
+        foreach ([$first, $second] as $clubId) {
+            $pages = $this->connection->fetchAllAssociative('SELECT page_type, body FROM website_legal_page WHERE club_id = ? ORDER BY page_type', [$clubId]);
+            self::assertSame([['page_type' => 'imprint', 'body' => ''], ['page_type' => 'privacy', 'body' => '']], $pages);
+        }
+        $config = ORMSetup::createAttributeMetadataConfiguration([dirname(__DIR__, 2).'/src/Entity'], true);
+        $config->setNamingStrategy(new UnderscoreNamingStrategy(CASE_LOWER, true));
+        $validator = new SchemaValidator(EntityManager::create($this->connection, $config));
+        self::assertSame([], $validator->validateMapping());
+        self::assertSame([], array_values(array_filter($validator->getUpdateSchemaList(), static fn (string $sql): bool => str_contains($sql, 'website_legal_page'))));
+        $this->migrate('20261127130000');
+        self::assertFalse($this->connection->createSchemaManager()->tablesExist(['website_legal_page']));
+        self::assertSame($before, $this->connection->fetchAllAssociative('SELECT * FROM club ORDER BY id'));
+        $this->migrate('latest');
+        self::assertSame(4, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM website_legal_page'));
+    }
+
     public function testDivisionModuleUpgradePreservesExistingAssignmentsAndLeavesTournamentUnassigned(): void
     {
         $this->migrate('20261030110000');

@@ -70,6 +70,15 @@ Die Installation ist weder eine atomare Bereitstellung noch ein Wartungsmodus.
 Bei einem Abbruch nach Beginn der Installation ist das Backup vor einem erneuten
 Versuch wiederherzustellen.
 
+Die Folgemigration `Version20261130231000` gleicht Indexnamen und den
+Doctrine-Typkommentar einer Freigabezeit ab, ohne Datensätze zu ändern. Sie prüft
+die erwarteten Index- und Spaltendefinitionen vor den DDL-Änderungen und bricht
+bei abweichendem Bestand ab; MySQL/MariaDB-DDL ist nicht transaktional. Vor einem
+erneuten Versuch muss der konkrete Bestand geprüft werden. Der Schemaabgleich
+meldet weiterhin die im Mapping vorhandenen, in der Migrationskette aber fehlenden
+`tank.baz_number` und `tank.manufacturer`: Pflichtstatus und Umgang mit etwaigen
+Bestandswerten sind fachlich zu klären, bevor diese Spalten migriert werden.
+
 Nach dem Backup werden Release-Dateien bereitgestellt, Produktionsabhängigkeiten
 installiert, Doctrine-Migrationen sowie der Installationskatalog ausgeführt und der
 Produktionscache neu gebaut. Bereits vorhandene `.env`-Dateien, lokale Konfiguration,

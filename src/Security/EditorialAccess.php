@@ -27,7 +27,13 @@ final class EditorialAccess
     public function can(PermissionAction $action): bool
     {
         if (!$this->enabled) {
-            return $this->website->canManageEditorial();
+            $club = $this->website->club();
+            if ($club === null || $club->getId() !== $this->clubContext->getClub()?->getId()) {
+                return false;
+            }
+            return $this->security->isGranted(User::ROLE_ADMIN)
+                || $this->security->isGranted(User::ROLE_BOARD)
+                || $this->website->canManageEditorial();
         }
         $club = $this->website->club();
         $user = $this->security->getUser();

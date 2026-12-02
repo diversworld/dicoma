@@ -7,7 +7,7 @@ namespace App\Entity;
 use Doctrine\ORM\Mapping as ORM;
 
 #[ORM\Entity]
-#[ORM\Table(uniqueConstraints: [new ORM\UniqueConstraint(name: 'uniq_club_document_version', columns: ['document_id', 'version'])])]
+#[ORM\UniqueConstraint(name: 'uniq_club_document_version', columns: ['document_id', 'version'])]
 class ClubDocumentVersion
 {
     #[ORM\Id, ORM\GeneratedValue, ORM\Column]

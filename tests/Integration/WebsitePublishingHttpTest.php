@@ -3,10 +3,13 @@
 declare(strict_types=1);
 namespace App\Tests\Integration;
 
-use App\Entity\{Club, ClubEvent, ClubFunction, ClubFunctionAssignment, Courses, MediaFile, Member, Person, Sport, Tournament, User, WebsiteDisplaySettings, WebsitePublication};
+use App\Entity\{Club, ClubEvent, ClubFunction, ClubFunctionAssignment, Courses, FrontendPublication, InternalMessage, MediaFile, Member, Person, Sport, Tournament, User, WebsiteDisplaySettings, WebsiteLegalPage, WebsitePublication};
+use App\Controller\Admin\{DashboardController, FrontendPublicationCrudController, WebsiteArticleCrudController, WebsiteLegalPageCrudController, WebsitePageCrudController};
 use App\Enum\{CourseStatus, MembershipStatus, TournamentStatus};
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
+use EasyCorp\Bundle\EasyAdminBundle\Config\Crud;
+use EasyCorp\Bundle\EasyAdminBundle\Router\AdminUrlGenerator;
 use PHPUnit\Framework\Attributes\{DataProvider, PreserveGlobalState, RunTestsInSeparateProcesses};
 use Symfony\Bundle\FrameworkBundle\{KernelBrowser, Test\WebTestCase};
 
@@ -25,7 +28,7 @@ final class WebsitePublishingHttpTest extends WebTestCase
         if (!extension_loaded('pdo_sqlite')) { self::markTestSkipped('pdo_sqlite required.'); }
         $_ENV['DATABASE_URL'] = $_SERVER['DATABASE_URL'] = 'sqlite:///:memory:'; putenv('DATABASE_URL=sqlite:///:memory:');
         $_ENV['MAILER_DSN'] = $_SERVER['MAILER_DSN'] = 'null://null'; putenv('MAILER_DSN=null://null');
-        $clubId = str_starts_with($this->name(), 'testUnconfiguredWebsiteCourseCatalog') ? '0' : '1';
+        $clubId = str_starts_with($this->name(), 'testUnconfiguredWebsite') ? '0' : '1';
         $_ENV['PUBLIC_SITE_CLUB_ID'] = $_SERVER['PUBLIC_SITE_CLUB_ID'] = $clubId; putenv('PUBLIC_SITE_CLUB_ID='.$clubId);
         $_ENV['SITE_THEME'] = $_SERVER['SITE_THEME'] = 'airspace'; putenv('SITE_THEME=airspace');
         $_ENV['CLUB_FUNCTION_MEMBERSHIP_ENABLED'] = $_SERVER['CLUB_FUNCTION_MEMBERSHIP_ENABLED'] = str_starts_with($this->name(), 'testFunctionModel') ? '1' : '0';
@@ -37,6 +40,314 @@ final class WebsitePublishingHttpTest extends WebTestCase
         self::assertSame(1, $this->club->getId());
         $this->press = $this->account('press', [User::ROLE_PRESS_OFFICER]);
         $this->member = $this->account('member', []);
+    }
+
+    public function testLegalPagesArePublicScopedEscapedAndShowMissingText(): void
+    {
+        $other = (new Club())->setName('Other club');
+        $this->em->persist($other);
+        $imprint = new WebsiteLegalPage($this->club);
+        $imprint->setBody("Club legal information\n<script>alert(1)</script>");
+        $foreign = new WebsiteLegalPage($other);
+        $foreign->setPageType(WebsiteLegalPage::PRIVACY);
+        $foreign->setBody('Foreign club privacy');
+        $this->em->persist($imprint); $this->em->persist($foreign); $this->em->flush();
+        $this->client->request('GET', '/impressum');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('main', 'Club legal information');
+        self::assertSelectorNotExists('main script');
+        self::assertSelectorExists('footer a[href="/datenschutz"]');
+        $this->client->request('GET', '/datenschutz');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('main', 'noch nicht hinterlegt');
+        self::assertSelectorTextNotContains('main', 'Foreign club privacy');
+        $this->club->setActive(false); $this->em->flush();
+        $this->client->request('GET', '/impressum');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('main', 'Club legal information');
+    }
+
+    public function testLegalPagesCanBeEditedButNotDeletedAndAreClubScoped(): void
+    {
+        $page = new WebsiteLegalPage($this->club);
+        $other = (new Club())->setName('Other club');
+        $foreign = new WebsiteLegalPage($other);
+        $this->em->persist($page); $this->em->persist($other); $this->em->persist($foreign); $this->em->flush();
+        $this->client->loginUser($this->member);
+        $this->client->request('GET', $this->legalUrl(Crud::PAGE_INDEX));
+        self::assertResponseStatusCodeSame(403);
+        $this->client->loginUser($this->press);
+        $this->client->request('GET', $this->legalUrl(Crud::PAGE_EDIT, $foreign->getId()));
+        self::assertResponseStatusCodeSame(403);
+        $crawler = $this->client->request('GET', $this->legalUrl(Crud::PAGE_EDIT, $page->getId()));
+        self::assertResponseIsSuccessful();
+        $textarea = $crawler->filter('textarea')->first();
+        $this->client->submit($textarea->ancestors()->filter('form')->first()->form(), [$textarea->attr('name') => 'Updated legal text']);
+        self::assertResponseRedirects();
+        $this->client->request('GET', '/impressum');
+        self::assertSelectorTextContains('main', 'Updated legal text');
+        $this->client->request('GET', $this->legalUrl(Crud::PAGE_INDEX));
+        self::assertSelectorNotExists('a.action-delete');
+        $stack = static::getContainer()->get(\Symfony\Component\HttpFoundation\RequestStack::class);
+        $stack->push($this->client->getRequest());
+        try {
+            $token = (string) static::getContainer()->get('security.csrf.token_manager')->getToken('ea-delete');
+            $this->client->getRequest()->getSession()->save();
+        } finally { $stack->pop(); }
+        $this->client->request('POST', $this->legalUrl('delete', $page->getId()), ['token' => $token]);
+        self::assertResponseStatusCodeSame(403);
+        self::assertNotNull($this->em->find(WebsiteLegalPage::class, $page->getId()));
+    }
+
+    public function testFunctionModelLegalPagesEnforceActionPermissionsAndExpiry(): void
+    {
+        $page = new WebsiteLegalPage($this->club);
+        $function = new ClubFunction($this->club, 'Legal editor');
+        $function->setModulePermissions(['website:read']);
+        $assignment = new ClubFunctionAssignment($function, $this->member);
+        $this->em->persist($page); $this->em->persist($function); $this->em->persist($assignment); $this->em->flush();
+        $functionId = $function->getId(); $assignmentId = $assignment->getId();
+        $this->client->loginUser($this->member);
+        $this->client->request('GET', $this->legalUrl(Crud::PAGE_INDEX));
+        self::assertResponseIsSuccessful();
+        self::assertSelectorNotExists('a.action-edit');
+        self::assertSelectorNotExists('a.action-new');
+        $this->client->request('GET', $this->legalUrl(Crud::PAGE_EDIT, $page->getId()));
+        self::assertResponseStatusCodeSame(403);
+        $this->client->request('GET', $this->legalUrl(Crud::PAGE_NEW));
+        self::assertResponseStatusCodeSame(403);
+        $this->em->find(ClubFunction::class, $functionId)->setModulePermissions(['website:edit']); $this->em->flush();
+        $this->client->request('GET', $this->legalUrl(Crud::PAGE_INDEX));
+        self::assertResponseIsSuccessful();
+        self::assertSelectorExists('a.action-edit');
+        $this->client->request('GET', $this->legalUrl(Crud::PAGE_EDIT, $page->getId()), [], [], ['HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest']);
+        self::assertResponseStatusCodeSame(403);
+        $this->em->find(ClubFunctionAssignment::class, $assignmentId)->setValidity(null, new \DateTimeImmutable('yesterday')); $this->em->flush();
+        $this->client->request('GET', $this->legalUrl(Crud::PAGE_EDIT, $page->getId()));
+        self::assertResponseStatusCodeSame(403);
+    }
+
+    public function testLegalPageCreationAndDuplicateValidation(): void
+    {
+        $this->client->loginUser($this->press);
+        $crawler = $this->client->request('GET', $this->legalUrl(Crud::PAGE_NEW));
+        self::assertResponseIsSuccessful();
+        $form = $crawler->filter('textarea')->first()->ancestors()->filter('form')->first()->form();
+        $this->client->submit($form, ['WebsiteLegalPage[pageType]' => 'privacy', 'WebsiteLegalPage[body]' => 'Privacy information']);
+        self::assertResponseRedirects();
+        $this->client->request('GET', '/datenschutz');
+        self::assertSelectorTextContains('main', 'Privacy information');
+        $crawler = $this->client->request('GET', $this->legalUrl(Crud::PAGE_NEW));
+        $form = $crawler->filter('textarea')->first()->ancestors()->filter('form')->first()->form();
+        $this->client->submit($form, ['WebsiteLegalPage[pageType]' => 'privacy', 'WebsiteLegalPage[body]' => 'Duplicate']);
+        self::assertSelectorTextContains('body', 'Diese Rechtsseite existiert');
+        self::assertSame(1, $this->em->getRepository(WebsiteLegalPage::class)->count(['club' => $this->club, 'pageType' => 'privacy']));
+    }
+
+    public function testLegacyBoardAndAdministratorCanAccessLegalPagesOnlyForTheirWebsiteClub(): void
+    {
+        $other = (new Club())->setName('Other club'); $this->em->persist($other); $this->em->flush();
+        $board = $this->account('board', [User::ROLE_BOARD]);
+        $admin = $this->account('admin', [User::ROLE_ADMIN]);
+        $foreignAdmin = $this->account('foreign-admin', [User::ROLE_ADMIN], $other);
+        foreach ([$board, $admin] as $user) {
+            $this->client->loginUser($user);
+            $this->client->request('GET', $this->legalUrl(Crud::PAGE_INDEX));
+            self::assertResponseIsSuccessful();
+            self::assertSelectorTextContains('aside.sidebar', 'Rechtsseiten');
+            $this->client->request('GET', $this->legalUrl(Crud::PAGE_NEW));
+            self::assertResponseIsSuccessful();
+        }
+        $this->client->loginUser($foreignAdmin);
+        $this->client->request('GET', $this->legalUrl(Crud::PAGE_INDEX));
+        self::assertResponseStatusCodeSame(403);
+    }
+
+    public function testWebsiteSettingsAllowBoardAndAdminOnlyWithinWebsiteClub(): void
+    {
+        $board = $this->account('settings-board', [User::ROLE_BOARD]);
+        $admin = $this->account('settings-admin', [User::ROLE_ADMIN]);
+        $other = (new Club())->setName('Other settings club');
+        $this->em->persist($other); $this->em->flush();
+        $foreign = $this->account('settings-foreign-board', [User::ROLE_BOARD], $other);
+        foreach ([$board, $admin] as $user) {
+            $this->client->loginUser($user);
+            $this->client->request('GET', '/admin/settings/website');
+            self::assertResponseIsSuccessful();
+            self::assertSelectorExists('aside.sidebar a[href="/admin/settings/website"]');
+            $this->client->submitForm('Anzeige speichern', [
+                'website_display_settings[articlesPerPage]' => '8',
+                'website_display_settings[eventsPerPage]' => '9',
+            ]);
+            self::assertResponseRedirects('/admin/settings/website', 303);
+        }
+        $this->em->clear();
+        $settings = $this->em->find(WebsiteDisplaySettings::class, $this->club->getId());
+        self::assertSame(8, $settings->getArticlesPerPage());
+        self::assertSame(9, $settings->getEventsPerPage());
+        $this->client->loginUser($foreign);
+        $this->client->request('GET', '/admin/settings/website');
+        self::assertResponseStatusCodeSame(403);
+    }
+
+    public function testClubPageUsesOnlyVisibleSelectedCmsContentFromTheWebsiteClub(): void
+    {
+        $page = $this->publication('Club CMS heading', false);
+        $page->setKind('page'); $page->setBody("Club CMS text\n<script>alert(1)</script>");
+        $other = (new Club())->setName('Other club');
+        $foreign = new WebsitePublication($other);
+        $foreign->setKind('page'); $foreign->setTitle('Foreign page');
+        $foreign->setSummary('Summary'); $foreign->setBody('Foreign page text');
+        $this->em->persist($other); $this->em->persist($foreign); $this->em->flush();
+        $id = $page->getId(); $foreignId = $foreign->getId();
+        $this->client->loginUser($this->press);
+        $this->client->request('GET', '/admin/settings/website');
+        self::assertSelectorExists('select[name="website_display_settings[clubPage]"] option[value="'.$id.'"]');
+        self::assertSelectorNotExists('select[name="website_display_settings[clubPage]"] option[value="'.$foreignId.'"]');
+        $this->client->submitForm('Anzeige speichern', ['website_display_settings[clubPage]' => (string) $id]);
+        self::assertResponseRedirects('/admin/settings/website', 303);
+        $this->client->request('GET', '/club');
+        self::assertSelectorTextNotContains('main', 'Club CMS text');
+        $this->em->find(WebsitePublication::class, $id)->setPublished(true); $this->em->flush();
+        $this->client->request('GET', '/club');
+        self::assertSelectorTextContains('main', 'Club CMS text');
+        self::assertSelectorNotExists('main script');
+        $this->client->request('GET', '/contact');
+        self::assertSelectorTextNotContains('main', 'Club CMS text');
+        $this->em->find(WebsitePublication::class, $id)->setPublishAt(new \DateTimeImmutable('+1 day')); $this->em->flush();
+        $this->client->request('GET', '/club');
+        self::assertSelectorTextNotContains('main', 'Club CMS text');
+        $crawler = $this->client->request('GET', '/admin/settings/website');
+        $values = $crawler->selectButton('Anzeige speichern')->form()->getPhpValues();
+        $values['website_display_settings']['clubPage'] = (string) $foreignId;
+        $this->client->request('POST', '/admin/settings/website', $values);
+        self::assertResponseStatusCodeSame(422);
+        $this->em->clear();
+        self::assertSame($id, $this->em->find(WebsiteDisplaySettings::class, $this->club->getId())->getClubPage()->getId());
+        $this->em->getConnection()->executeStatement('PRAGMA foreign_keys = ON');
+        $this->em->remove($this->em->find(WebsitePublication::class, $id)); $this->em->flush(); $this->em->clear();
+        self::assertNull($this->em->find(WebsiteDisplaySettings::class, $this->club->getId())->getClubPage());
+        $this->client->request('GET', '/club');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextNotContains('main', 'Club CMS text');
+    }
+
+    public function testMessagePublicationGatesNavigationReadsAndWritesWithoutChangingAuthorization(): void
+    {
+        $this->client->loginUser($this->member);
+        $this->client->request('GET', '/my');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorNotExists('a[href="/my/messages"]');
+        self::assertSelectorNotExists('a[href="/my/messages/new"]');
+        $this->client->request('GET', '/my/messages');
+        self::assertResponseStatusCodeSame(404);
+        $this->client->request('GET', '/my/messages/new');
+        self::assertResponseStatusCodeSame(404);
+        $this->client->request('POST', '/my/messages/new', []);
+        self::assertResponseStatusCodeSame(404);
+
+        $this->client->loginUser($this->press);
+        $crawler = $this->client->request('GET', $this->frontendUrl(Crud::PAGE_NEW));
+        self::assertResponseIsSuccessful();
+        $checkbox = $crawler->filter('input[name$="[portalEnabled]"]')->first();
+        self::assertFalse($checkbox->getNode(0)->hasAttribute('checked'));
+        $this->client->submit($checkbox->ancestors()->filter('form')->first()->form());
+        self::assertResponseRedirects();
+        $publication = $this->em->getRepository(FrontendPublication::class)->findOneBy(['club' => $this->club]);
+        self::assertNotNull($publication);
+        self::assertFalse($publication->isPortalEnabled());
+        $id = $publication->getId();
+        $this->client->loginUser($this->member);
+        $this->client->request('GET', $this->frontendUrl(Crud::PAGE_EDIT, $id));
+        self::assertResponseStatusCodeSame(403);
+        $this->client->loginUser($this->press);
+        $crawler = $this->client->request('GET', $this->frontendUrl(Crud::PAGE_EDIT, $id));
+        $checkbox = $crawler->filter('input[name$="[portalEnabled]"]')->first();
+        $this->client->submit($checkbox->ancestors()->filter('form')->first()->form(), [$checkbox->attr('name') => true]);
+        self::assertResponseRedirects();
+
+        $this->client->loginUser($this->member);
+        $this->client->request('GET', '/my');
+        self::assertSelectorExists('a[href="/my/messages"]');
+        self::assertSelectorExists('a[href="/my/messages/new"]');
+        $this->client->request('GET', '/my/messages');
+        self::assertResponseIsSuccessful();
+        $crawler = $this->client->request('GET', '/my/messages/new');
+        self::assertResponseIsSuccessful();
+        $values = $crawler->selectButton('Nachricht senden')->form()->getPhpValues();
+        $values['form']['audience'] = 'member';
+        $values['form']['recipient'] = (string) $this->press->getMember()->getId();
+        $values['form']['subject'] = 'Not sent';
+        $values['form']['body'] = 'This must not be sent.';
+        $this->client->loginUser($this->press);
+        $crawler = $this->client->request('GET', $this->frontendUrl(Crud::PAGE_EDIT, $id));
+        $checkbox = $crawler->filter('input[name$="[portalEnabled]"]')->first();
+        $form = $checkbox->ancestors()->filter('form')->first()->form();
+        $form[$checkbox->attr('name')]->untick();
+        $this->client->submit($form);
+        self::assertResponseRedirects();
+        $this->client->loginUser($this->member);
+        $this->client->request('POST', '/my/messages/new', $values);
+        self::assertResponseStatusCodeSame(404);
+        self::assertSame(0, $this->em->getRepository(InternalMessage::class)->count([]));
+        $this->client->request('GET', '/my');
+        self::assertSelectorNotExists('a[href="/my/messages"]');
+        $board = $this->account('messages-board', [User::ROLE_BOARD], $this->em->find(Club::class, $this->club->getId()));
+        $this->client->loginUser($board);
+        $this->client->request('GET', '/admin/communication');
+        self::assertResponseIsSuccessful();
+    }
+
+    public function testFunctionModelFrontendPublicationChecksPermissionsAndClub(): void
+    {
+        $publication = new FrontendPublication($this->club);
+        $publication->setPortalEnabled(true);
+        $function = new ClubFunction($this->club, 'Website reader');
+        $function->setModulePermissions(['website:read']);
+        $assignment = new ClubFunctionAssignment($function, $this->member);
+        $other = (new Club())->setName('Other publication club');
+        $foreign = new FrontendPublication($other);
+        $this->em->persist($publication); $this->em->persist($function); $this->em->persist($assignment);
+        $this->em->persist($other); $this->em->persist($foreign); $this->em->flush();
+        $id = $publication->getId(); $functionId = $function->getId(); $assignmentId = $assignment->getId();
+        $this->client->loginUser($this->member);
+        $this->client->request('GET', $this->frontendUrl(Crud::PAGE_INDEX));
+        self::assertResponseIsSuccessful();
+        self::assertSelectorNotExists('a.action-edit');
+        $this->client->request('GET', $this->frontendUrl(Crud::PAGE_EDIT, $id));
+        self::assertResponseStatusCodeSame(403);
+        $this->client->request('GET', $this->frontendUrl(Crud::PAGE_NEW));
+        self::assertResponseStatusCodeSame(403);
+        $this->em->find(ClubFunction::class, $functionId)->setModulePermissions(['website:edit']); $this->em->flush();
+        $this->client->request('GET', $this->frontendUrl(Crud::PAGE_EDIT, $foreign->getId()));
+        self::assertResponseStatusCodeSame(403);
+        $crawler = $this->client->request('GET', $this->frontendUrl(Crud::PAGE_EDIT, $id));
+        self::assertResponseIsSuccessful();
+        $checkbox = $crawler->filter('input[name$="[portalEnabled]"]')->first();
+        $form = $checkbox->ancestors()->filter('form')->first()->form();
+        $form[$checkbox->attr('name')]->untick();
+        $this->client->submit($form);
+        self::assertResponseRedirects();
+        $this->em->clear();
+        self::assertFalse($this->em->find(FrontendPublication::class, $id)->isPortalEnabled());
+        $this->em->find(ClubFunctionAssignment::class, $assignmentId)->setValidity(null, new \DateTimeImmutable('yesterday'));
+        $this->em->flush();
+        $this->client->request('GET', $this->frontendUrl(Crud::PAGE_EDIT, $id));
+        self::assertResponseStatusCodeSame(403);
+    }
+
+    public function testUnconfiguredWebsiteDoesNotDisablePublishedPortalMessages(): void
+    {
+        $publication = new FrontendPublication($this->club);
+        $publication->setPortalEnabled(true);
+        $this->em->persist($publication); $this->em->flush();
+        $this->client->loginUser($this->member);
+        $this->client->request('GET', '/my/messages');
+        self::assertResponseIsSuccessful();
+        $this->client->loginUser($this->press);
+        $this->client->request('GET', $this->frontendUrl(Crud::PAGE_INDEX));
+        self::assertResponseIsSuccessful();
+        self::assertSelectorExists('aside.sidebar a.action-frontend-publication-crud-index, aside.sidebar a[href*="frontend-publication"]');
     }
 
     public function testClubAndContactArePublicScopedAndNeverExposeInternalNotesOrUnsafeMarkup(): void
@@ -207,6 +518,158 @@ final class WebsitePublishingHttpTest extends WebTestCase
         self::assertResponseIsSuccessful();
         self::assertSelectorExists('input[name="website_publication[startsAt]"]');
         self::assertSelectorNotExists('select[name="website_publication[parent]"]');
+    }
+
+    public function testWebsitePublicationCrudSeparatesKindsAndPreservesEditorialWorkflow(): void
+    {
+        $article = $this->publication('CRUD article', false);
+        $page = $this->publication('CRUD page', false); $page->setKind('page');
+        $event = $this->publication('CRUD legacy event', false); $event->setKind('event');
+        $other = (new Club())->setName('Other club');
+        $foreign = new WebsitePublication($other); $foreign->setTitle('Foreign CRUD article');
+        $this->em->persist($other); $this->em->persist($foreign); $this->em->flush();
+        $articleId = $article->getId(); $pageId = $page->getId(); $eventId = $event->getId(); $foreignId = $foreign->getId();
+        $this->client->loginUser($this->member);
+        $this->client->request('GET', $this->publicationCrudUrl(WebsiteArticleCrudController::class, Crud::PAGE_INDEX));
+        if ($this->client->getResponse()->isRedirect()) { $this->client->followRedirect(); }
+        self::assertResponseStatusCodeSame(403);
+        $this->client->loginUser($this->press);
+        $this->client->request('GET', $this->publicationCrudUrl(WebsiteArticleCrudController::class, Crud::PAGE_INDEX));
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('body', 'CRUD article');
+        self::assertSelectorTextNotContains('body', 'CRUD page');
+        self::assertSelectorTextNotContains('body', 'CRUD legacy event');
+        self::assertSelectorTextNotContains('body', 'Foreign CRUD article');
+        self::assertSelectorExists('a.action-edit');
+        $this->client->request('GET', $this->publicationCrudUrl(WebsitePageCrudController::class, Crud::PAGE_INDEX));
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('body', 'CRUD page');
+        self::assertSelectorTextNotContains('body', 'CRUD article');
+        foreach ([$articleId, $eventId, $foreignId] as $id) {
+            $this->client->request('GET', $this->publicationCrudUrl(WebsitePageCrudController::class, Crud::PAGE_EDIT, $id));
+            self::assertResponseStatusCodeSame(404);
+        }
+        $this->client->request('GET', $this->publicationCrudUrl(WebsitePageCrudController::class, Crud::PAGE_NEW));
+        self::assertResponseIsSuccessful();
+        self::assertSelectorExists('input[name="website_publication[sortOrder]"]');
+        $data = $this->formData();
+        $data['website_publication[kind]'] = 'page';
+        $data['website_publication[title]'] = 'New CRUD page';
+        $this->client->submitForm('Beitrag speichern', $data);
+        self::assertResponseRedirects($this->publicationCrudUrl(WebsitePageCrudController::class, Crud::PAGE_INDEX), 303);
+        $created = $this->em->getRepository(WebsitePublication::class)->findOneBy(['title' => 'New CRUD page']);
+        self::assertSame('page', $created->getKind());
+        self::assertFalse($created->isPublished());
+        self::assertCount(1, $created->getHistory());
+        $this->client->request('GET', $this->publicationCrudUrl(WebsiteArticleCrudController::class, Crud::PAGE_EDIT, $articleId));
+        self::assertResponseIsSuccessful();
+        $this->client->submitForm('Beitrag speichern', ['website_publication[title]' => 'Updated CRUD article', 'website_publication[published]' => true]);
+        self::assertResponseRedirects($this->publicationCrudUrl(WebsiteArticleCrudController::class, Crud::PAGE_INDEX), 303);
+        $this->client->request('GET', '/news/'.$articleId);
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('h1', 'Updated CRUD article');
+        self::assertCount(1, $this->em->find(WebsitePublication::class, $articleId)->getHistory());
+        $this->client->request('GET', $this->publicationCrudUrl(WebsitePageCrudController::class, Crud::PAGE_EDIT, $pageId));
+        $form = $this->client->getCrawler()->selectButton('Beitrag speichern')->form();
+        $this->em->getConnection()->executeStatement('UPDATE website_publication SET version = version + 1 WHERE id = ?', [$pageId]);
+        $this->em->clear();
+        $this->client->submit($form, ['website_publication[title]' => 'Stale update']);
+        self::assertResponseStatusCodeSame(409);
+        $this->em->clear();
+        self::assertSame('CRUD page', $this->em->find(WebsitePublication::class, $pageId)->getTitle());
+        $this->client->request('GET', $this->publicationCrudUrl(WebsiteArticleCrudController::class, Crud::PAGE_NEW));
+        $form = $this->client->getCrawler()->selectButton('Beitrag speichern')->form();
+        $this->client->submit($form, ['website_publication[kind]' => 'page']);
+        self::assertResponseStatusCodeSame(400);
+        $this->client->request('GET', $this->publicationCrudUrl(WebsiteArticleCrudController::class, Crud::PAGE_NEW));
+        $this->client->submitForm('Beitrag speichern', $this->formData() + ['website_publication[_token]' => 'bad']);
+        self::assertResponseStatusCodeSame(422);
+    }
+
+    public function testFunctionModelWebsitePublicationCrudEnforcesActionsAndVersions(): void
+    {
+        $article = $this->publication('CRUD controlled article', false);
+        $id = $article->getId();
+        $function = new ClubFunction($this->club, 'CRUD editor');
+        $function->setModulePermissions(['website:read']);
+        $this->em->persist($function); $this->em->persist(new ClubFunctionAssignment($function, $this->member)); $this->em->flush();
+        $functionId = $function->getId();
+        $this->client->loginUser($this->member);
+        $index = $this->publicationCrudUrl(WebsiteArticleCrudController::class, Crud::PAGE_INDEX);
+        $edit = $this->publicationCrudUrl(WebsiteArticleCrudController::class, Crud::PAGE_EDIT, $id);
+        $this->client->request('GET', $index);
+        self::assertResponseIsSuccessful();
+        self::assertSelectorNotExists('a.action-new');
+        self::assertSelectorNotExists('a.action-edit');
+        $this->client->request('GET', $edit);
+        self::assertResponseStatusCodeSame(403);
+        $function = $this->em->find(ClubFunction::class, $functionId);
+        $function->setModulePermissions(['website:read', 'website:edit', 'website:delete']); $this->em->flush();
+        $crawler = $this->client->request('GET', $index);
+        self::assertSelectorExists('a.action-edit');
+        $toggle = $crawler->filter('form[action="/admin/de/editorial/'.$id.'/publication"]')->form();
+        $this->client->submit($toggle);
+        self::assertResponseRedirects($index, 303);
+        self::assertTrue($this->em->find(WebsitePublication::class, $id)->isPublished());
+        $crawler = $this->client->request('GET', $index);
+        $delete = $crawler->filter('form[action="/admin/de/editorial/'.$id.'/delete"]')->form();
+        $this->client->request('POST', '/admin/de/editorial/'.$id.'/delete', ['_token' => 'bad', 'version' => 1]);
+        self::assertResponseStatusCodeSame(403);
+        $this->em->getConnection()->executeStatement('UPDATE website_publication SET version = version + 1 WHERE id = ?', [$id]);
+        $this->em->clear();
+        $this->client->submit($delete);
+        self::assertResponseRedirects($index, 303);
+        self::assertNotNull($this->em->find(WebsitePublication::class, $id));
+        $crawler = $this->client->request('GET', $index);
+        $delete = $crawler->filter('form[action="/admin/de/editorial/'.$id.'/delete"]')->form();
+        $this->client->submit($delete);
+        self::assertResponseRedirects($index, 303);
+        self::assertNull($this->em->find(WebsitePublication::class, $id));
+    }
+
+    public function testLegacyEditorialDeletionBlocksDependenciesAndRemovesStandaloneContent(): void
+    {
+        $page = $this->publication('Parent for deletion', true); $page->setKind('page');
+        $article = $this->publication('Child for deletion', true); $article->setParent($page);
+        $settings = new WebsiteDisplaySettings($this->club); $settings->setClubPage($page);
+        $legacy = $this->publication('Legacy deletion', true); $legacy->setKind('event');
+        $legacy->setLocation('Hall'); $legacy->setStartsAt(new \DateTimeImmutable('+2 days')); $legacy->setEndsAt(new \DateTimeImmutable('+2 days +1 hour'));
+        $this->em->persist($settings); $this->em->flush();
+        $pageId = $page->getId(); $articleId = $article->getId(); $legacyId = $legacy->getId();
+        $this->client->loginUser($this->press);
+        static::getContainer()->get(\App\Service\PortalNavigation::class)->invalidatePublicPages($this->club->getId());
+        $this->client->request('GET', '/');
+        self::assertSelectorTextContains('#frontendNavbar', 'Parent for deletion');
+        $index = $this->publicationCrudUrl(WebsitePageCrudController::class, Crud::PAGE_INDEX);
+        $crawler = $this->client->request('GET', $index);
+        $delete = $crawler->filter('form[action="/admin/de/editorial/'.$pageId.'/delete"]')->form();
+        $this->client->submit($delete);
+        self::assertResponseRedirects($index, 303);
+        $this->client->followRedirect();
+        self::assertSelectorTextContains('body', 'Löschen nicht möglich');
+        self::assertNotNull($this->em->find(WebsitePublication::class, $pageId));
+        $this->em->find(WebsitePublication::class, $articleId)->setParent(null); $this->em->flush();
+        $crawler = $this->client->request('GET', $index);
+        $this->client->submit($crawler->filter('form[action="/admin/de/editorial/'.$pageId.'/delete"]')->form());
+        self::assertResponseRedirects($index, 303);
+        self::assertNotNull($this->em->find(WebsitePublication::class, $pageId));
+        $this->em->find(WebsiteDisplaySettings::class, $this->club->getId())->setClubPage(null); $this->em->flush();
+        $crawler = $this->client->request('GET', $index);
+        $this->client->submit($crawler->filter('form[action="/admin/de/editorial/'.$pageId.'/delete"]')->form());
+        self::assertResponseRedirects($index, 303);
+        $this->client->followRedirect();
+        self::assertSelectorTextContains('body', 'Beitrag gelöscht.');
+        self::assertNull($this->em->find(WebsitePublication::class, $pageId));
+        $this->client->request('GET', '/');
+        self::assertSelectorTextNotContains('#frontendNavbar', 'Parent for deletion');
+        $crawler = $this->client->request('GET', $this->publicationCrudUrl(WebsiteArticleCrudController::class, Crud::PAGE_INDEX));
+        $this->client->submit($crawler->filter('form[action="/admin/de/editorial/'.$articleId.'/delete"]')->form());
+        self::assertResponseStatusCodeSame(303);
+        self::assertNull($this->em->find(WebsitePublication::class, $articleId));
+        $crawler = $this->client->request('GET', '/admin/club-events');
+        $this->client->submit($crawler->filter('form[action="/admin/de/editorial/'.$legacyId.'/delete"]')->form());
+        self::assertResponseRedirects('/admin/club-events?_locale=de', 303);
+        self::assertNull($this->em->find(WebsitePublication::class, $legacyId));
     }
 
     public function testArticleImageSizeAndTextPositionAreEditableAndRendered(): void
@@ -424,7 +887,8 @@ final class WebsitePublishingHttpTest extends WebTestCase
         $this->em->flush();
         $this->client->loginUser($this->member);
         $this->client->request('GET', '/portal/de');
-        self::assertSelectorExists('a[href="/admin/de/editorial"]');
+        self::assertSelectorExists('a[href="/admin/de/website-article"]');
+        self::assertSelectorExists('a[href="/admin/de/website-page"]');
         $this->client->request('GET', '/admin/de/editorial');
         self::assertResponseIsSuccessful();
         self::assertSelectorTextContains('body', 'Private draft');
@@ -495,14 +959,14 @@ final class WebsitePublishingHttpTest extends WebTestCase
         $id = $page->getId(); $functionId = $function->getId();
         $url = '/admin/de/editorial/'.$id.'/delete';
         $this->client->loginUser($this->member);
-        $this->client->request('GET', '/admin/de/editorial');
+        $this->client->request('GET', '/admin/de/editorial/pages');
         self::assertSelectorNotExists('form[action="'.$url.'"]');
         $this->client->request('POST', $url, ['_token' => 'bad', 'version' => 1]);
         self::assertResponseStatusCodeSame(403);
 
         $function = $this->em->find(ClubFunction::class, $functionId);
         $function->setModulePermissions(['website:read', 'website:delete']); $this->em->flush();
-        $crawler = $this->client->request('GET', '/admin/de/editorial');
+        $crawler = $this->client->request('GET', '/admin/de/editorial/pages');
         $form = $crawler->filter('form[action="'.$url.'"]')->form();
         $foreignClub = (new Club())->setName('Foreign club');
         $foreign = new WebsitePublication($foreignClub);
@@ -520,7 +984,7 @@ final class WebsitePublishingHttpTest extends WebTestCase
         $this->client->submit($form);
         self::assertResponseStatusCodeSame(303);
         self::assertNotNull($this->em->find(WebsitePublication::class, $id));
-        $crawler = $this->client->request('GET', '/admin/de/editorial');
+        $crawler = $this->client->request('GET', '/admin/de/editorial/pages');
         self::assertSelectorTextContains('body', 'zwischenzeitlich geändert');
         $form = $crawler->filter('form[action="'.$url.'"]')->form();
         $function = $this->em->find(ClubFunction::class, $functionId);
@@ -530,9 +994,9 @@ final class WebsitePublishingHttpTest extends WebTestCase
         self::assertNotNull($this->em->find(WebsitePublication::class, $id));
         $function = $this->em->find(ClubFunction::class, $functionId);
         $function->setModulePermissions(['website:read', 'website:delete']); $this->em->flush();
-        $crawler = $this->client->request('GET', '/admin/de/editorial');
+        $crawler = $this->client->request('GET', '/admin/de/editorial/pages');
         $this->client->submit($crawler->filter('form[action="'.$url.'"]')->form());
-        self::assertResponseRedirects('/admin/de/editorial', 303);
+        self::assertResponseRedirects('/admin/de/editorial/pages', 303);
         self::assertNull($this->em->find(WebsitePublication::class, $id));
         $this->client->request('GET', '/pages/'.$id);
         self::assertResponseStatusCodeSame(404);
@@ -548,7 +1012,8 @@ final class WebsitePublishingHttpTest extends WebTestCase
         $functionId = $function->getId();
         $this->client->loginUser($this->member);
         $this->client->request('GET', '/portal/de');
-        self::assertSelectorExists('a[href="/admin/de/editorial/new"]');
+        self::assertSelectorExists('a[href="/admin/de/website-article/new"]');
+        self::assertSelectorExists('a[href="/admin/de/website-page/new"]');
         $this->client->request('GET', '/admin/de/editorial/new');
         self::assertResponseIsSuccessful();
         self::assertSelectorNotExists('a[href="/admin/de/editorial"]');
@@ -879,10 +1344,15 @@ final class WebsitePublishingHttpTest extends WebTestCase
     {
         $publication = $this->publication('Website article', false);
         $other = (new Club())->setName('Other club'); $this->em->persist($other); $this->em->flush();
-        $foreign = $this->account('foreign-press', [User::ROLE_PRESS_OFFICER], $other);
-        $this->client->loginUser($foreign);
-        foreach (['/admin/de/editorial', '/admin/de/editorial/new', '/admin/de/editorial/'.$publication->getId().'/edit'] as $url) {
-            $this->client->request('GET', $url); self::assertResponseStatusCodeSame(403);
+        $otherId = $other->getId();
+        foreach ([User::ROLE_PRESS_OFFICER, User::ROLE_ADMIN, User::ROLE_BOARD] as $role) {
+            $foreign = $this->account('foreign-'.strtolower($role), [$role], $this->em->find(Club::class, $otherId));
+            $this->client->loginUser($foreign);
+            foreach (['/admin/de/editorial', '/admin/de/editorial/new', '/admin/de/editorial/'.$publication->getId().'/edit'] as $url) {
+                $this->client->request('GET', $url); self::assertResponseStatusCodeSame(403);
+            }
+            $this->client->request('POST', '/admin/de/editorial/'.$publication->getId().'/delete');
+            self::assertResponseStatusCodeSame(403);
         }
         self::assertSame(1, $this->em->getRepository(WebsitePublication::class)->count([]));
     }
@@ -1112,6 +1582,32 @@ final class WebsitePublishingHttpTest extends WebTestCase
         }
         $this->em->persist($source); $this->em->flush(); return $source;
     }
+    private function legalUrl(string $action, ?int $id = null): string
+    {
+        $generator = (clone static::getContainer()->get(AdminUrlGenerator::class))->unsetAll()
+            ->setDashboard(DashboardController::class)->setController(WebsiteLegalPageCrudController::class)
+            ->setAction($action)->set('_locale', 'de');
+        if ($id !== null) { $generator->setEntityId($id); }
+        return $generator->generateUrl();
+    }
+
+    private function publicationCrudUrl(string $controller, string $action, ?int $id = null): string
+    {
+        $generator = (clone static::getContainer()->get(AdminUrlGenerator::class))->unsetAll()
+            ->setDashboard(DashboardController::class)->setController($controller)->setAction($action)->set('_locale', 'de');
+        if ($id !== null) { $generator->setEntityId($id); }
+        return $generator->generateUrl();
+    }
+
+    private function frontendUrl(string $action, ?int $id = null): string
+    {
+        $generator = (clone static::getContainer()->get(AdminUrlGenerator::class))->unsetAll()
+            ->setDashboard(DashboardController::class)->setController(FrontendPublicationCrudController::class)
+            ->setAction($action)->set('_locale', 'de');
+        if ($id !== null) { $generator->setEntityId($id); }
+        return $generator->generateUrl();
+    }
+
     private function account(string $name, array $roles, ?Club $club = null): User
     {
         $person = (new Person())->setFirstname($name)->setLastname('Synthetic')->setEmail($name.'@example.invalid');

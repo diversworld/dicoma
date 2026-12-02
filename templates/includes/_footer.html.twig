@@ -6,6 +6,8 @@
             <div class="col-md-12">
                 <div class="footer-manu">
                     <ul>
+                        <li><a href="{{ path('website_imprint') }}">{{ 'Impressum'|trans }}</a></li>
+                        <li><a href="{{ path('website_privacy') }}">{{ 'Datenschutzerklärung'|trans }}</a></li>
                         <li><a href="{{ path(publicMenu.home.route) }}">{{ publicMenu.home.label|trans }}</a></li>
                         {% for links in publicMenu.groups %}
                             {% for item in links %}

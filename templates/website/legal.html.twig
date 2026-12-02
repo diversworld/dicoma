@@ -1,0 +1,13 @@
+{% extends 'base.html.twig' %}
+{% block hero %}{% endblock %}
+{% block title %}{{ (legalType == 'imprint' ? 'Impressum' : 'Datenschutzerklärung')|trans }} | DICOMA{% endblock %}
+{% block body %}
+<main class="container section">
+    <h1>{{ (legalType == 'imprint' ? 'Impressum' : 'Datenschutzerklärung')|trans }}</h1>
+    {% if page and page.body %}
+        <div>{{ page.body|nl2br }}</div>
+    {% else %}
+        <p>{{ 'Der Inhalt dieser Seite wurde noch nicht hinterlegt. Bitte wenden Sie sich an die Vereinsverwaltung.'|trans }}</p>
+    {% endif %}
+</main>
+{% endblock %}

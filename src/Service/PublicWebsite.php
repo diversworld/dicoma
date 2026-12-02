@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Service;
 
-use App\Entity\{Club, Sport, User, WebsitePublication};
+use App\Entity\{Club, Sport, User, WebsiteDisplaySettings, WebsitePublication};
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\SecurityBundle\Security;
 use Symfony\Component\Security\Core\Exception\AccessDeniedException;
@@ -57,6 +57,14 @@ final class PublicWebsite
             if ($source !== null && ($source->getClub()?->getId() !== $publication->getClub()->getId() || in_array($source->getStatus()->value, ['draft', 'cancelled'], true))) { return false; }
         }
         return true;
+    }
+
+    public function clubPage(): ?WebsitePublication
+    {
+        $club = $this->publicClub();
+        if ($club === null) { return null; }
+        $page = $this->em->find(WebsiteDisplaySettings::class, $club->getId())?->getClubPage();
+        return $page !== null && $page->getKind() === 'page' && $this->visible($page) ? $page : null;
     }
 
     public function publications(string $kind, bool $upcoming = false): array

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Service;
 
 use App\Entity\User;
+use App\Entity\FrontendPublication;
 use App\Security\LoginDestination;
 use App\Security\EditorialAccess;
 use App\Enum\PermissionAction;
@@ -19,8 +20,14 @@ final class PortalNavigation
         private readonly PublicWebsite $website,
         private readonly LoginDestination $loginDestination,
         private readonly EditorialAccess $editorialAccess,
+        private readonly FrontendPublicationAccess $publication,
         private readonly CacheInterface $cache,
     ) {}
+
+    public function invalidatePublicPages(int $clubId): bool
+    {
+        return $this->cache->delete('portal.public_pages.'.$clubId);
+    }
 
     /**
      * @return array{home: array{label: string, route: string}, groups: array<string, list<array{label: string, route: string}>>, pages: list<array{label: string, route: string, parameters: array{id: int}}>}
@@ -106,14 +113,14 @@ final class PortalNavigation
         if ($this->editorialAccess->functionModelEnabled()) {
             if ($this->editorialAccess->can(PermissionAction::READ)) {
                 $roles['Website-Redaktion'] = [
-                    ['label' => 'Artikel & Neuigkeiten', 'route' => 'admin_website_editorial_articles'],
-                    ['label' => 'Website-Seiten', 'route' => 'admin_website_editorial_pages'],
+                    ['label' => 'Artikel & Neuigkeiten', 'route' => 'admin_website_article_index'],
+                    ['label' => 'Website-Seiten', 'route' => 'admin_website_page_index'],
                 ];
                 $roles['Website-Redaktion'][] = ['label' => 'Veranstaltungsbuchungen', 'route' => 'admin_club_events'];
             } elseif ($this->editorialAccess->can(PermissionAction::CREATE)) {
                 $roles['Website-Redaktion'] = [
-                    ['label' => 'Neuen Artikel erstellen', 'route' => 'admin_website_editorial_article_new'],
-                    ['label' => 'Neue Website-Seite erstellen', 'route' => 'admin_website_editorial_page_new'],
+                    ['label' => 'Neuen Artikel erstellen', 'route' => 'admin_website_article_new'],
+                    ['label' => 'Neue Website-Seite erstellen', 'route' => 'admin_website_page_new'],
                 ];
                 $roles['Website-Redaktion'][] = ['label' => 'Veranstaltung anlegen', 'route' => 'admin_club_event_new'];
             }
@@ -124,7 +131,9 @@ final class PortalNavigation
         if ($isMember) {
             $personal[] = ['label' => 'Mein Dashboard', 'route' => 'member_portal_dashboard'];
             $personal[] = ['label' => 'Mein Kalender', 'route' => 'member_personal_calendar'];
-            $personal[] = ['label' => 'Interne Nachrichten', 'route' => 'member_messages'];
+            if ($this->publication->portalEnabled(FrontendPublication::MESSAGES)) {
+                $personal[] = ['label' => 'Interne Nachrichten', 'route' => 'member_messages'];
+            }
             $personal[] = ['label' => 'Meine Daten', 'route' => 'app_profile'];
             $personal[] = ['label' => 'Meine Mitgliedschaft', 'route' => 'membership_self'];
             $personal[] = ['label' => 'Vereinsdokumente', 'route' => 'member_club_documents'];

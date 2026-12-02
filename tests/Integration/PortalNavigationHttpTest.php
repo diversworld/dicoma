@@ -869,7 +869,7 @@ final class PortalNavigationHttpTest extends WebTestCase
                 self::assertResponseRedirects('/admin/settings/membership', 303);
                 $this->client->followRedirect();
                 self::assertResponseIsSuccessful();
-                self::assertSelectorExists('aside.sidebar a[href*="routeName=admin_settings_website"]');
+                self::assertSelectorExists('aside.sidebar a[href="/admin/settings/website"]');
             } else {
                 self::assertResponseStatusCodeSame(403);
             }

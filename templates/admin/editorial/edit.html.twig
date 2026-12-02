@@ -4,7 +4,7 @@
 {% block content_title %}{% if publication.kind == 'page' %}{{ publication.id ? 'Website-Seite bearbeiten' : 'Neue Website-Seite' }}{% elseif publication.kind == 'event' %}Legacy-Veranstaltungsankündigung bearbeiten{% else %}{{ publication.id ? 'Artikel bearbeiten' : 'Neuen Artikel erstellen' }}{% endif %}{% endblock %}
 
 {% block main %}
-    {% if canRead %}<p><a href="{{ path(publication.kind == 'page' ? 'admin_website_editorial_pages' : 'admin_website_editorial_articles') }}">Zur passenden Redaktion</a></p>{% endif %}
+    {% if canRead %}<p><a href="{{ crudIndexUrl ?? path(publication.kind == 'page' ? 'admin_website_editorial_pages' : 'admin_website_editorial_articles') }}">Zur passenden Redaktion</a></p>{% endif %}
     <p>{% if publication.kind == 'event' %}Dies ist eine bestehende redaktionelle Altveranstaltung ohne Buchungsfunktion. Neue Veranstaltungen mit Teilnehmern oder Zahlungen werden unter <a href="{{ path('admin_club_events') }}">Veranstaltungen & Buchungen</a> angelegt.{% elseif publication.kind == 'page' %}Website-Seiten bilden die Navigationsstruktur und können Unterseiten enthalten.{% else %}Artikel bilden Beiträge für Neuigkeiten; optional können sie einer Website-Seite zugeordnet werden.{% endif %}</p>
     <p>Bilder zuerst in der <a href="{{ path('admin_media_index') }}">Dateiverwaltung</a> hochladen und anschließend hier auswählen.</p>
     {% if not canReadImage %}<p>Das vorhandene Bild bleibt unverändert, da keine Leseberechtigung für die Datei besteht.</p>{% endif %}

@@ -8,6 +8,9 @@
     <h2>{{ club.name }}</h2>
     {% if not contact %}
         {% if club.description %}<div>{{ club.description|nl2br }}</div>{% endif %}
+        {% if clubPage|default(null) %}
+            <section><h2>{{ clubPage.title }}</h2><div>{{ clubPage.body|nl2br }}</div></section>
+        {% endif %}
         {% if club.association %}<p>{{ 'Verband'|trans }}: {{ club.association }}</p>{% endif %}
         <p><a href="{{ path('website_contact') }}">{{ 'Kontakt'|trans }}</a> · <a href="{{ path('membership_application_clubs') }}">{{ 'Mitglied werden'|trans }}</a></p>
     {% else %}

@@ -30,6 +30,7 @@ use App\Entity\SepaDirectDebitBatch;
 use App\Entity\FinanceAccount;
 use App\Entity\FinanceTransaction;
 use App\Entity\WebsitePublication;
+use App\Entity\WebsiteDisplaySettings;
 use App\Entity\FileAction;
 use App\Enum\CourseStatus;
 use App\Enum\PermissionAction;
@@ -41,11 +42,13 @@ use App\Controller\Admin\EquipmentBookingCrudController;
 use App\Controller\Admin\MemberTankCheckBookingCrudController;
 use App\Service\TankInspectionOverview;
 use App\Service\PublicWebsite;
+use App\Service\PortalNavigation;
 use App\Service\AdminClubContext;
 use App\Service\MembershipRoleContinuity;
 use App\Service\BoardDashboard;
 use App\Service\BarDutyAccess;
 use App\Security\EditorialAccess;
+use App\Security\WebsiteConfigurationAccess;
 use App\Security\ModuleAccess;
 use App\Security\FolderPermissions;
 use App\Repository\MemberQualificationRepository;
@@ -120,6 +123,7 @@ class DashboardController extends AbstractDashboardController
         private readonly AdminClubContext $clubContext,
         private readonly BarDutyAccess $barAccess,
         private readonly EditorialAccess $editorialAccess,
+        private readonly WebsiteConfigurationAccess $websiteConfigurationAccess,
         private readonly ModuleAccess $moduleAccess,
         private readonly FolderPermissions $folderPermissions,
         private readonly MembershipRoleContinuity $continuity,
@@ -490,18 +494,16 @@ class DashboardController extends AbstractDashboardController
             'editorialKind' => $kind,
             'canCreate' => $this->editorialAccess->can(PermissionAction::CREATE),
             'canEdit' => $this->editorialAccess->can(PermissionAction::EDIT),
-            'canDelete' => $this->functionModelEnabled && $this->editorialAccess->can(PermissionAction::DELETE),
+            'canDelete' => $this->editorialAccess->can(PermissionAction::DELETE),
         ]);
     }
 
     #[AdminRoute(path: '/editorial/{entityId}/delete', name: 'website_editorial_delete', options: ['methods' => ['POST'], 'requirements' => ['entityId' => '\d+']])]
-    public function deleteWebsitePublication(int $entityId, Request $request, PublicWebsite $website, \Psr\Log\LoggerInterface $logger): Response
+    public function deleteWebsitePublication(int $entityId, Request $request, PublicWebsite $website, PortalNavigation $navigation, \Psr\Log\LoggerInterface $logger): Response
     {
-        if (!$this->functionModelEnabled) {
-            throw $this->createAccessDeniedException('Das Löschen ist erst mit dem Funktionsmodell verfügbar.');
-        }
         $clubId = null;
-        $response = $this->withEditorialWriteLock($request, function () use ($entityId, $request, $website, &$clubId): Response {
+        $response = $this->em->getConnection()->transactional(function () use ($entityId, $request, $website, &$clubId): Response {
+            return $this->withEditorialWriteLock($request, function () use ($entityId, $request, $website, &$clubId): Response {
             $club = $this->editorialClub($website, PermissionAction::DELETE);
             $publication = $this->em->getRepository(WebsitePublication::class)->findOneBy(['id' => $entityId, 'club' => $club]);
             if ($publication === null) { throw $this->createNotFoundException(); }
@@ -519,12 +521,26 @@ class DashboardController extends AbstractDashboardController
                 $this->addFlash('danger', 'Der Beitrag wurde zwischenzeitlich geändert. Bitte den aktuellen Stand prüfen und erneut versuchen.');
                 return $this->editorialRedirect($request, $publication->getKind());
             }
+            $children = $this->em->getRepository(WebsitePublication::class)->createQueryBuilder('p')
+                ->where('p.parent = :publication')->setParameter('publication', $publication)
+                ->setMaxResults(1)->getQuery()->setLockMode(LockMode::PESSIMISTIC_READ)->getResult();
+            $settings = $this->em->getRepository(WebsiteDisplaySettings::class)->createQueryBuilder('s')
+                ->where('s.clubPage = :publication')->setParameter('publication', $publication)
+                ->setMaxResults(1)->getQuery()->setLockMode(LockMode::PESSIMISTIC_READ)->getResult();
+            if ($children !== [] || $settings !== []) {
+                $this->addFlash('danger', 'Löschen nicht möglich: Die Seite wird noch von Unterseiten, Artikeln oder den Website-Anzeigeeinstellungen verwendet.');
+                return $this->editorialRedirect($request, $publication->getKind());
+            }
             $this->em->remove($publication);
             $this->em->flush();
             $clubId = $club->getId();
             return $this->editorialRedirect($request, $publication->getKind());
+            });
         });
         if ($clubId !== null) {
+            if (!$navigation->invalidatePublicPages($clubId)) {
+                $logger->warning('Public navigation cache could not be invalidated.', ['club_id' => $clubId]);
+            }
             $logger->notice('Website publication deleted.', [
                 'publication_id' => $entityId,
                 'club_id' => $clubId,
@@ -701,6 +717,7 @@ class DashboardController extends AbstractDashboardController
             'publication' => $publication,
             'canRead' => $this->editorialAccess->can(PermissionAction::READ),
             'canReadImage' => $canReadImage,
+            'crudIndexUrl' => $request->attributes->get('website_publication_crud_return'),
         ], new Response(status: $conflict ? 409 : ($form->isSubmitted() ? 422 : 200)));
     }
 
@@ -728,6 +745,22 @@ class DashboardController extends AbstractDashboardController
     private function editorialRedirect(Request $request, ?string $kind = null): Response
     {
         if ($this->editorialAccess->can(PermissionAction::READ)) {
+            $crudIndexUrl = $request->attributes->get('website_publication_crud_return');
+            if (!is_string($crudIndexUrl) && $request->request->getString('return_to_crud') === $kind) {
+                $controller = match ($kind) {
+                    'page' => WebsitePageCrudController::class,
+                    'article' => WebsiteArticleCrudController::class,
+                    default => null,
+                };
+                if ($controller !== null) {
+                    $crudIndexUrl = (clone $this->adminUrlGenerator)->unsetAll()
+                        ->setDashboard(self::class)->setController($controller)->setAction(Crud::PAGE_INDEX)
+                        ->set('_locale', $request->getLocale())->generateUrl();
+                }
+            }
+            if (is_string($crudIndexUrl)) {
+                return $this->redirect($crudIndexUrl, Response::HTTP_SEE_OTHER);
+            }
             return $this->redirectToRoute(match ($kind) {
                 'page' => 'admin_website_editorial_pages',
                 'article' => 'admin_website_editorial_articles',
@@ -965,9 +998,12 @@ class DashboardController extends AbstractDashboardController
         $editorialRoute = $canWebsite
             ? 'admin_website_editorial'
             : ($canWebsiteCreate ? 'admin_website_editorial_new' : null);
-        $websiteSettings = $this->functionModelEnabled
-            ? $this->editorialAccess->canViewSettings()
-            : $this->publicWebsite->canManageEditorial();
+        $canLegalPages = $editorialRoute !== null || $this->editorialAccess->can(PermissionAction::EDIT)
+            || $this->isGranted('ROLE_ADMIN') || $this->isGranted('ROLE_BOARD');
+        $canFrontendPublications = $this->websiteConfigurationAccess->canManagePortal(PermissionAction::READ)
+            || $this->websiteConfigurationAccess->canManagePortal(PermissionAction::CREATE)
+            || $this->websiteConfigurationAccess->canManagePortal(PermissionAction::EDIT);
+        $websiteSettings = $this->websiteConfigurationAccess->canView();
         $eventRoute = $canWebsite
             ? 'admin_club_events'
             : ($canWebsiteCreate ? 'admin_club_event_new' : null);
@@ -995,11 +1031,19 @@ class DashboardController extends AbstractDashboardController
                     ...($this->isGranted(User::ROLE_BOARD) || $this->isGranted(User::ROLE_ADMIN)
                         ? [MenuItem::linkToRoute('Gruppenkommunikation', 'fa fa-envelope', 'admin_communication')] : []),
                 ] : []),
-                ...($editorialRoute !== null ? [
+                ...($editorialRoute !== null || $canLegalPages || $canFrontendPublications ? [
                     MenuItem::section('Website & Redaktion'),
-                    MenuItem::linkToRoute('Artikel & Neuigkeiten', 'fa fa-newspaper', 'admin_website_editorial_articles'),
-                    MenuItem::linkToRoute('Website-Seiten', 'fa fa-file-lines', 'admin_website_editorial_pages'),
+                ] : []),
+                ...($editorialRoute !== null ? [
+                    MenuItem::linkTo(WebsiteArticleCrudController::class, 'Artikel & Neuigkeiten', 'fa fa-newspaper')->setAction($canWebsite ? Crud::PAGE_INDEX : Crud::PAGE_NEW),
+                    MenuItem::linkTo(WebsitePageCrudController::class, 'Website-Seiten', 'fa fa-file-lines')->setAction($canWebsite ? Crud::PAGE_INDEX : Crud::PAGE_NEW),
+                ] : []),
+                ...($canLegalPages ? [
+                    MenuItem::linkTo(WebsiteLegalPageCrudController::class, 'Rechtsseiten', 'fa fa-scale-balanced'),
                     ...($eventRoute !== null ? [MenuItem::linkToRoute('Veranstaltungen & Buchungen', 'fa fa-calendar-check', $eventRoute)] : []),
+                ] : []),
+                ...($canFrontendPublications ? [
+                    MenuItem::linkTo(FrontendPublicationCrudController::class, 'Frontend-Freigaben', 'fa fa-eye'),
                 ] : []),
                 ...($canSport ? [
                     MenuItem::section('Sport & Wettkampf'),
@@ -1031,12 +1075,20 @@ class DashboardController extends AbstractDashboardController
                 ...($canAccounting ? [MenuItem::linkToRoute('Buchhaltung & Abschluss', 'fa fa-book', 'admin_accounting')] : []),
                 ...($canFinanceWrite ? [MenuItem::linkToRoute('Beitragsarten & Regeln', 'fa fa-sliders', 'admin_settings_contributions')] : []),
             ] : []),
-            ...($editorialRoute !== null ? [
+            ...($editorialRoute !== null || $canLegalPages || $canFrontendPublications ? [
                 MenuItem::section('Website & Redaktion'),
-                MenuItem::linkToRoute('Artikel & Neuigkeiten', 'fa fa-newspaper', 'admin_website_editorial_articles'),
-                MenuItem::linkToRoute('Website-Seiten', 'fa fa-file-lines', 'admin_website_editorial_pages'),
+            ] : []),
+            ...($editorialRoute !== null ? [
+                MenuItem::linkTo(WebsiteArticleCrudController::class, 'Artikel & Neuigkeiten', 'fa fa-newspaper')->setAction($canWebsite ? Crud::PAGE_INDEX : Crud::PAGE_NEW),
+                MenuItem::linkTo(WebsitePageCrudController::class, 'Website-Seiten', 'fa fa-file-lines')->setAction($canWebsite ? Crud::PAGE_INDEX : Crud::PAGE_NEW),
                 MenuItem::linkToRoute('Veranstaltungen & Buchungen', 'fa fa-calendar-check', 'admin_club_events'),
-                ] : []),
+            ] : []),
+            ...($canLegalPages ? [
+                MenuItem::linkTo(WebsiteLegalPageCrudController::class, 'Rechtsseiten', 'fa fa-scale-balanced'),
+            ] : []),
+            ...($canFrontendPublications ? [
+                MenuItem::linkTo(FrontendPublicationCrudController::class, 'Frontend-Freigaben', 'fa fa-eye'),
+            ] : []),
 
             MenuItem::section('Tägliche Verwaltung'),
             MenuItem::linkToRoute('Dateiverwaltung', 'fa fa-folder-open', 'admin_media_index'),
@@ -1167,10 +1219,8 @@ class DashboardController extends AbstractDashboardController
                         ->setPermission('ROLE_ADMIN'),
                     MenuItem::linkToRoute('TÜV-Benachrichtigungen', 'fa fa-bell', 'admin_settings_tuv_notifications')
                         ->setPermission('ROLE_SUPER_ADMIN'),
-                    ...($this->clubContext->getClub() !== null
-                        && ($websiteSettings || (!$this->functionModelEnabled && $this->isGranted('ROLE_SUPER_ADMIN')))
-                        ? [MenuItem::linkToRoute('Website', 'fa fa-globe', 'admin_settings_website')
-                            ->setPermission('ROLE_SUPER_ADMIN')] : []),
+                    ...($websiteSettings
+                        ? [MenuItem::linkToUrl('Website', 'fa fa-globe', $this->generateUrl('admin_settings_website'))] : []),
                     ...($this->barAccess->isManager() && $this->barAccess->selectedClubIsMembershipClub()
                         ? [MenuItem::linkToRoute('Thekendienst', 'fa fa-mug-hot', 'admin_settings_bar_services')
                             ->setPermission('ROLE_SUPER_ADMIN')] : []),

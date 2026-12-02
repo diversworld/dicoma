@@ -69,7 +69,7 @@ security:
         - { path: ^/events/\d+(?:/image)?$, roles: PUBLIC_ACCESS }
         - { path: ^/events/\d+/register$, roles: ROLE_USER }
         - { path: ^/event-registrations(?:/|$), roles: ROLE_USER }
-        - { path: ^/(?:club|contact)$, roles: PUBLIC_ACCESS }
+        - { path: ^/(?:club|contact|impressum|datenschutz)$, roles: PUBLIC_ACCESS }
         - { path: ^/news/\d+(?:/image)?$, roles: PUBLIC_ACCESS }
         - { path: ^/pages(?:/\d+)?$, roles: PUBLIC_ACCESS }
         - { path: ^/divisions(?:/\d+)?$, roles: PUBLIC_ACCESS }

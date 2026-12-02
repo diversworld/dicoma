@@ -9,6 +9,10 @@
 {% if event.image and canReadImage %}<p><img src="{{ path('admin_media_file', {id:event.image.id}) }}" alt="{{ event.image.altText }}" width="200"></p>{% endif %}
 {% if canEdit and canReadImage %}<p><a href="{{ path('admin_club_event_image', {id:event.id}) }}">Veranstaltungsbild ändern</a></p>{% endif %}
 {% if not event.cancelled and canDelete %}<p>Bei einer Absage müssen Teilnehmende außerhalb der Anwendung informiert und Zahlungen manuell erstattet werden.</p><form method="post" action="{{ path('admin_club_event_cancel', {id: event.id}) }}"><input type="hidden" name="_token" value="{{ csrf_token('event_admin_cancel_' ~ event.id) }}"><button type="submit">Veranstaltung absagen</button></form>{% endif %}
+{% if canDelete %}<form method="post" action="{{ path('admin_club_event_delete', {id: event.id}) }}" onsubmit="return confirm({{ 'Veranstaltung dauerhaft löschen?'|trans|json_encode|e('html_attr') }});">
+    <input type="hidden" name="_token" value="{{ csrf_token('event_admin_delete_' ~ event.id) }}">
+    <button type="submit" class="btn btn-danger">Veranstaltung löschen</button>
+</form><p>Das Löschen ist bei vorhandenen Anmeldungen, Zahlungen, Dokumenten oder Serienterminen gesperrt.</p>{% endif %}
 {% if not event.cancelled and canEditEvent %}<a href="{{ path('admin_club_event_edit', {id: event.id}) }}">Veranstaltung bearbeiten</a>{% endif %}
 {% if canFinance %}
 <h2>Veranstaltungsdokumente</h2>

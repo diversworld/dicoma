@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Controller;
 
 use App\Entity\WebsitePublication;
+use App\Entity\WebsiteLegalPage;
 use App\Form\ContactMessageType;
 use App\Service\PublicWebsite;
 use Doctrine\ORM\EntityManagerInterface;
@@ -21,11 +22,20 @@ use Symfony\Component\Routing\Attribute\Route;
 
 final class PublicWebsiteController extends AbstractController
 {
+    #[Route('/impressum', name: 'website_imprint', defaults: ['legalType' => WebsiteLegalPage::IMPRINT], methods: ['GET'])]
+    #[Route('/datenschutz', name: 'website_privacy', defaults: ['legalType' => WebsiteLegalPage::PRIVACY], methods: ['GET'])]
+    public function legal(string $legalType, PublicWebsite $website, EntityManagerInterface $em): Response
+    {
+        $club = $website->club();
+        $page = $club === null ? null : $em->getRepository(WebsiteLegalPage::class)->findOneBy(['club' => $club, 'pageType' => $legalType]);
+        return $this->render('website/legal.html.twig', ['legalType' => $legalType, 'page' => $page]);
+    }
+
     #[Route('/club', name: 'website_club', methods: ['GET'])]
     public function club(PublicWebsite $website): Response
     {
         $club = $website->publicClub() ?? throw $this->createNotFoundException('Kein öffentlicher Verein konfiguriert.');
-        return $this->renderClub($club);
+        return $this->renderClub($club, ['clubPage' => $website->clubPage()]);
     }
 
     #[Route('/contact', name: 'website_contact', methods: ['GET', 'POST'])]

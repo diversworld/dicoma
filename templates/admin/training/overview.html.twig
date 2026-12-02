@@ -2,7 +2,7 @@
 {% block content_title %}Ausbildungsleitung – Übersicht{% endblock %}
 {% block main %}
 <div class="d-flex justify-content-end mb-3">
-  <a class="btn btn-outline-primary" href="{{ path('member_message_new') }}">Kommunikation</a>
+  {% if frontend_publication.portalEnabled('messages') %}<a class="btn btn-outline-primary" href="{{ path('member_message_new') }}">Kommunikation</a>{% endif %}
 </div>
 <div class="row mb-3">
   <div class="col-md-4"><div class="card p-3"><strong>{{ total }}</strong> Kurse insgesamt</div></div>

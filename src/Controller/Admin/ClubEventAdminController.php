@@ -12,6 +12,7 @@ use App\Security\{EditorialAccess, FolderPermissions, ModuleAccess};
 use App\Service\{AdminClubContext, ClubEventBooking, ClubEventConflictService, ClubEventSeries, FrontendCourseRegistrationService, MediaFileStorage, MembershipRoleContinuity};
 use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
+use Psr\Log\LoggerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\{Request, Response};
 use Symfony\Component\HttpFoundation\File\UploadedFile;
@@ -49,6 +50,8 @@ final class ClubEventAdminController extends AbstractController
             'eventRows' => $rows,
             'canCreate' => $this->canWebsite(PermissionAction::CREATE),
             'canEditLegacy' => $this->editorial->can(PermissionAction::EDIT),
+            'canDeleteLegacy' => $this->editorial->can(PermissionAction::DELETE),
+            'canDelete' => $this->canWebsite(PermissionAction::DELETE),
         ]);
     }
 
@@ -279,6 +282,52 @@ final class ClubEventAdminController extends AbstractController
         });
         $this->addFlash('warning', 'Veranstaltung abgesagt. Offene Erstattungen müssen manuell gebucht werden.');
         return $this->eventRedirect($event);
+    }
+
+    #[Route('/{id}/delete', name: 'admin_club_event_delete', requirements: ['id' => '\d+'], methods: ['POST'])]
+    public function delete(int $id, Request $request, EntityManagerInterface $em, LoggerInterface $logger): Response
+    {
+        $deletedClub = null;
+        $response = $this->withWriteLock($request, $em, function () use ($id, $request, $em, &$deletedClub): Response {
+            $this->requireWebsite(PermissionAction::DELETE);
+            if (!$this->isCsrfTokenValid('event_admin_delete_'.$id, $request->request->getString('_token'))) {
+                throw $this->createAccessDeniedException('Ungültiger CSRF-Token.');
+            }
+            $event = $this->event($id, $em);
+            return $em->getConnection()->transactional(function () use ($em, $event, &$deletedClub): Response {
+                $em->refresh($event, LockMode::PESSIMISTIC_WRITE);
+                $dependencies = [];
+                foreach ([
+                    ClubEventRegistration::class => ['event', 'Anmeldungen oder Zahlungen'],
+                    ClubEventDocument::class => ['event', 'Dokumente'],
+                    ClubEvent::class => ['seriesParent', 'Serientermine'],
+                ] as $entity => [$association, $label]) {
+                    $related = $em->getRepository($entity)->createQueryBuilder('related')
+                        ->where('related.'.$association.' = :event')->setParameter('event', $event)
+                        ->setMaxResults(1)->getQuery()->setLockMode(LockMode::PESSIMISTIC_READ)->getResult();
+                    if ($related !== []) { $dependencies[] = $label; }
+                }
+                if ($dependencies !== []) {
+                    $this->addFlash('warning', 'Löschen nicht möglich: Es bestehen noch '.implode(', ', $dependencies).'.');
+                    return $this->eventRedirect($event);
+                }
+                $deletedClub = $event->getClub()->getId();
+                $em->remove($event);
+                $em->flush();
+                $this->addFlash('success', 'Veranstaltung gelöscht.');
+                return $this->canWebsite(PermissionAction::READ)
+                    ? $this->redirectToRoute('admin_club_events', [], Response::HTTP_SEE_OTHER)
+                    : $this->redirectToRoute('app_portal', [], Response::HTTP_SEE_OTHER);
+            });
+        });
+        if ($deletedClub !== null) {
+            $logger->notice('Club event deleted.', [
+                'event_id' => $id,
+                'club_id' => $deletedClub,
+                'actor' => $this->getUser()?->getUserIdentifier(),
+            ]);
+        }
+        return $response;
     }
 
     #[Route('/registrations/{id}/payment', name: 'admin_club_event_payment', requirements: ['id' => '\d+'], methods: ['POST'])]

@@ -154,6 +154,73 @@ final class ClubEventBookingHttpTest extends WebTestCase
         self::assertSelectorTextNotContains('body', 'Other event');
     }
 
+    public function testEventDeletionRequiresPermissionAndBlocksDependencies(): void
+    {
+        $empty = $this->event('paid');
+        $registered = $this->event('paid');
+        $documented = $this->event('paid');
+        $series = $this->event('paid');
+        $child = $this->event('paid'); $child->setSeriesParent($series);
+        $registration = new ClubEventRegistration($registered, $this->member->getPerson(), 'registered', 1000, 'member');
+        $payment = new ClubEventPayment($registration, 1000, 'cash', 'receipt', 'tester');
+        $file = new MediaFile($this->club, str_repeat('d', 40).'.pdf', 'event.pdf', 'application/pdf', 1, '');
+        $document = new ClubEventDocument($documented, null, $file);
+        $otherClub = (new Club())->setName('Foreign club');
+        $foreign = new ClubEvent($otherClub);
+        $foreign->setTitle('Foreign'); $foreign->setDescription('Foreign event');
+        $foreign->setStartsAt(new \DateTimeImmutable('+10 days')); $foreign->setEndsAt(new \DateTimeImmutable('+11 days'));
+        $foreign->setLocation('Elsewhere');
+        foreach ([$registration, $payment, $document, $otherClub, $foreign] as $entity) { $this->em->persist($entity); }
+        $this->em->flush();
+        $emptyId = $empty->getId(); $registeredId = $registered->getId(); $documentedId = $documented->getId();
+        $seriesId = $series->getId(); $foreignId = $foreign->getId();
+        $this->client->loginUser($this->member);
+        $this->postWithToken('/admin/club-events/'.$emptyId.'/delete', 'event_admin_delete_'.$emptyId);
+        self::assertResponseStatusCodeSame(403);
+        $this->client->loginUser($this->admin);
+        $this->client->request('POST', '/admin/club-events/'.$emptyId.'/delete', ['_token' => 'bad']);
+        self::assertResponseStatusCodeSame(403);
+        $this->postWithToken('/admin/club-events/'.$foreignId.'/delete', 'event_admin_delete_'.$foreignId);
+        self::assertResponseStatusCodeSame(404);
+        foreach ([$registeredId => 'Anmeldungen oder Zahlungen', $documentedId => 'Dokumente', $seriesId => 'Serientermine'] as $id => $reason) {
+            $crawler = $this->client->request('GET', '/admin/club-events/'.$id);
+            $this->client->submit($crawler->filter('form[action="/admin/club-events/'.$id.'/delete"]')->form());
+            self::assertResponseRedirects('/admin/club-events/'.$id, 303);
+            $this->client->followRedirect();
+            self::assertSelectorTextContains('body', $reason);
+            self::assertNotNull($this->em->find(ClubEvent::class, $id));
+        }
+        self::assertNotNull($this->em->find(ClubEventPayment::class, $payment->getId()));
+        self::assertNotNull($this->em->find(ClubEventDocument::class, $document->getId()));
+        $crawler = $this->client->request('GET', '/admin/club-events');
+        $this->client->submit($crawler->filter('form[action="/admin/club-events/'.$emptyId.'/delete"]')->form());
+        self::assertResponseRedirects('/admin/club-events', 303);
+        self::assertNull($this->em->find(ClubEvent::class, $emptyId));
+        $this->client->request('GET', '/events/'.$emptyId);
+        self::assertResponseStatusCodeSame(404);
+    }
+
+    public function testFunctionModelEventDeletionRechecksPermission(): void
+    {
+        $event = $this->event('paid'); $id = $event->getId();
+        $function = new ClubFunction($this->club, 'Event deleter');
+        $function->setModulePermissions(['website:read', 'website:delete']);
+        $this->em->persist($function); $this->em->persist(new ClubFunctionAssignment($function, $this->member)); $this->em->flush();
+        $functionId = $function->getId();
+        $this->client->loginUser($this->member);
+        $crawler = $this->client->request('GET', '/admin/club-events/'.$id);
+        $form = $crawler->filter('form[action="/admin/club-events/'.$id.'/delete"]')->form();
+        $this->em->find(ClubFunction::class, $functionId)->setModulePermissions(['website:read']); $this->em->flush();
+        $this->client->submit($form);
+        self::assertResponseStatusCodeSame(403);
+        self::assertNotNull($this->em->find(ClubEvent::class, $id));
+        $this->em->find(ClubFunction::class, $functionId)->setModulePermissions(['website:read', 'website:delete']); $this->em->flush();
+        $crawler = $this->client->request('GET', '/admin/club-events/'.$id);
+        $this->client->submit($crawler->filter('form[action="/admin/club-events/'.$id.'/delete"]')->form());
+        self::assertResponseRedirects('/admin/club-events', 303);
+        self::assertNull($this->em->find(ClubEvent::class, $id));
+    }
+
     public function testInvalidPricesNeverCreateAnEvent(): void
     {
         $this->client->loginUser($this->admin);

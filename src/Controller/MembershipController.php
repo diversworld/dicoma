@@ -30,6 +30,7 @@ use App\Form\MembershipPolicyType;
 use App\Form\WebsiteDisplaySettingsType;
 use App\Security\Voter\MemberManagementVoter;
 use App\Security\EditorialAccess;
+use App\Security\WebsiteConfigurationAccess;
 use App\Security\ModuleAccess;
 use App\Enum\PermissionModule;
 use App\Service\MembershipFinanceService;
@@ -73,6 +74,7 @@ final class MembershipController extends AbstractController
         private readonly FormFactoryInterface $forms,
         private readonly AdminClubContext $clubContext,
         private readonly EditorialAccess $editorialAccess,
+        private readonly WebsiteConfigurationAccess $websiteConfigurationAccess,
         private readonly MembershipRoleContinuity $continuity,
         private readonly ModuleAccess $moduleAccess,
         private readonly MembershipHistoryRecorder $history,
@@ -202,7 +204,7 @@ final class MembershipController extends AbstractController
             };
         }
 
-        if ($section === 'website' && $this->editorialAccess->functionModelEnabled()) {
+        if ($section === 'website') {
             if ($request->isMethod('POST')) {
                 $club = $this->clubContext->getClub() ?? throw $this->createAccessDeniedException('Keine Vereinszuordnung vorhanden.');
                 return $this->em->getConnection()->transactional(function () use ($club, $request, $website): Response {
@@ -257,26 +259,6 @@ final class MembershipController extends AbstractController
         $websiteForm = $policyForm = $classForm = null;
         $classForms = [];
         $classEditSubmitted = false;
-
-        if ($section === 'website') {
-            if (!$this->isGranted('ROLE_SUPER_ADMIN') && !$website->canManageEditorial()) {
-                throw $this->createAccessDeniedException('Keine Berechtigung für Website-Einstellungen.');
-            }
-            $websiteClub = $this->clubContext->getClub() ?? throw $this->createAccessDeniedException('Bitte zuerst einen Verein auswählen.');
-            $ownClub = $websiteClub;
-            $display = $this->em->find(WebsiteDisplaySettings::class, $websiteClub->getId()) ?? new WebsiteDisplaySettings($websiteClub);
-            $websiteForm = $this->createForm(WebsiteDisplaySettingsType::class, $display, [
-                'csrf_token_id' => 'website_display_'.$websiteClub->getId(),
-            ])->handleRequest($request);
-
-            if ($response = $this->process($websiteForm, function () use ($display): void {
-                $this->em->persist($display); 
-                $this->em->flush();
-            }, 
-            'admin_settings_website')) {
-                return $response; 
-            }
-        }
 
         if ($section === 'membership' && $club !== null) {
             $policy = $this->memberships->policy($club) ?? new MembershipPolicy($club);
@@ -398,9 +380,9 @@ final class MembershipController extends AbstractController
 
     private function functionWebsiteSettings(Request $request, PublicWebsite $website): Response
     {
-        $canEdit = $this->editorialAccess->can(PermissionAction::EDIT);
+        $canEdit = $this->websiteConfigurationAccess->can(PermissionAction::EDIT);
         if (($request->isMethod('POST') && !$canEdit)
-            || (!$request->isMethod('POST') && !$canEdit && !$this->editorialAccess->can(PermissionAction::READ))) {
+            || (!$request->isMethod('POST') && !$this->websiteConfigurationAccess->canView())) {
             throw $this->createAccessDeniedException('Keine Berechtigung für Website-Einstellungen.');
         }
         $club = $website->club() ?? throw $this->createAccessDeniedException('Kein Website-Verein konfiguriert.');

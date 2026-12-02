@@ -1,6 +1,7 @@
 {% extends 'admin/portal_layout.html.twig' %}
 {% block content_title %}Veranstaltungen & Buchungen{% endblock %}
 {% block main %}
+{% for type, messages in app.flashes %}{% for message in messages %}<div class="alert alert-{{ type }}" role="status">{{ message }}</div>{% endfor %}{% endfor %}
 <div class="d-flex flex-wrap justify-content-between gap-3 mb-3">
     <p class="mb-0">Operative Veranstaltungen und frühere redaktionelle Veranstaltungsankündigungen werden gemeinsam angezeigt.</p>
     {% if canCreate %}<a href="{{ path('admin_club_event_new') }}" class="btn btn-primary">Neue Veranstaltung mit Buchung</a>{% endif %}
@@ -18,7 +19,12 @@
                         <td>{{ event.startsAt|date('d.m.Y H:i') }}</td>
                         <td><span class="badge bg-primary">Veranstaltung & Buchung</span></td>
                         <td>{{ event.cancelled ? 'Abgesagt' : (event.published ? 'Veröffentlicht' : 'Entwurf') }}</td>
-                        <td><a class="btn btn-sm btn-outline-primary" href="{{ path('admin_club_event', {id: event.id}) }}">Öffnen</a></td>
+                        <td><a class="btn btn-sm btn-outline-primary" href="{{ path('admin_club_event', {id: event.id}) }}">Öffnen</a>
+                            {% if canDelete %}<form method="post" action="{{ path('admin_club_event_delete', {id: event.id}) }}" onsubmit="return confirm({{ 'Veranstaltung dauerhaft löschen?'|trans|json_encode|e('html_attr') }});">
+                                <input type="hidden" name="_token" value="{{ csrf_token('event_admin_delete_' ~ event.id) }}">
+                                <button type="submit" class="btn btn-sm btn-danger">Veranstaltung löschen</button>
+                            </form>{% endif %}
+                        </td>
                     </tr>
                 {% else %}
                     {% set event = row.legacy %}
@@ -27,7 +33,13 @@
                         <td>{{ event.startsAt ? event.startsAt|date('d.m.Y H:i') : '—' }}</td>
                         <td><span class="badge bg-secondary">Redaktionelle Altveranstaltung</span></td>
                         <td>{{ event.published ? 'Veröffentlicht' : 'Entwurf' }}</td>
-                        <td>{% if canEditLegacy %}<a class="btn btn-sm btn-outline-secondary" href="{{ path('admin_website_editorial_edit', {entityId: event.id}) }}">Ankündigung bearbeiten</a>{% else %}<span class="text-muted">Nur Lesen</span>{% endif %}</td>
+                        <td>{% if canEditLegacy %}<a class="btn btn-sm btn-outline-secondary" href="{{ path('admin_website_editorial_edit', {entityId: event.id}) }}">Ankündigung bearbeiten</a>{% else %}<span class="text-muted">Nur Lesen</span>{% endif %}
+                            {% if canDeleteLegacy %}<form method="post" action="{{ path('admin_website_editorial_delete', {entityId: event.id}) }}" onsubmit="return confirm({{ 'Ankündigung dauerhaft löschen?'|trans|json_encode|e('html_attr') }});">
+                                <input type="hidden" name="_token" value="{{ csrf_token('website_publication_delete_' ~ event.id) }}">
+                                <input type="hidden" name="version" value="{{ event.version }}">
+                                <button type="submit" class="btn btn-sm btn-danger">Ankündigung löschen</button>
+                            </form>{% endif %}
+                        </td>
                     </tr>
                 {% endif %}
             {% else %}

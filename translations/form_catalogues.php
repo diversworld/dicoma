@@ -6,6 +6,21 @@ declare(strict_types=1);
 return static function (string $domain, string $locale): array {
     $columns = ['de' => 0, 'en' => 1, 'fr' => 2, 'es' => 3];
     $messages = [
+        'Der Inhalt dieser Seite wurde noch nicht hinterlegt. Bitte wenden Sie sich an die Vereinsverwaltung.' => ['The content of this page has not yet been provided. Please contact the club administration.', 'Le contenu de cette page n’a pas encore été renseigné. Veuillez contacter l’administration du club.', 'El contenido de esta página aún no se ha proporcionado. Póngase en contacto con la administración del club.'],
+        'Impressum' => ['Legal notice', 'Mentions légales', 'Aviso legal'],
+        'Datenschutzerklärung' => ['Privacy notice', 'Politique de confidentialité', 'Política de privacidad'],
+        'Rechtsseite' => ['Legal page', 'Page juridique', 'Página legal'],
+        'Rechtsseiten' => ['Legal pages', 'Pages juridiques', 'Páginas legales'],
+        'Frontend-Freigabe' => ['Frontend publication', 'Publication du site', 'Publicación de la interfaz'],
+        'Frontend-Freigaben' => ['Frontend publications', 'Publications du site', 'Publicaciones de la interfaz'],
+        'Frontend-Funktion' => ['Frontend feature', 'Fonction du site', 'Función de la interfaz'],
+        'Im angemeldeten Portal sichtbar' => ['Visible in the authenticated portal', 'Visible dans le portail connecté', 'Visible en el portal de usuarios'],
+        'Derzeit kann hier nur die interne Nachrichtenfunktion freigegeben werden. Bestehende Fachberechtigungen gelten zusätzlich.' => ['Currently only internal messages can be published here. Existing permissions still apply.', 'Seule la messagerie interne peut actuellement être publiée ici. Les autorisations existantes restent applicables.', 'Actualmente solo se pueden publicar mensajes internos aquí. Los permisos existentes siguen aplicándose.'],
+        'Zusätzlicher Inhalt für Unser Verein' => ['Additional content for Our club', 'Contenu supplémentaire pour Notre club', 'Contenido adicional para Nuestro club'],
+        'Nur veröffentlichte und fällige Seiten werden auf der Vereinsseite angezeigt.' => ['Only published pages whose publication date has arrived are shown on the club page.', 'Seules les pages publiées à la date prévue apparaissent sur la page du club.', 'Solo se muestran en la página del club las páginas publicadas cuya fecha de publicación ha llegado.'],
+        'Keine zusätzliche Seite' => ['No additional page', 'Aucune page supplémentaire', 'Sin página adicional'],
+        'Diese Seiten sind dauerhaft öffentlich. Die Inhalte müssen durch den Verein eingetragen und rechtlich geprüft werden.' => ['These pages are always public. The club must provide their content and have it legally reviewed.', 'Ces pages sont toujours publiques. Le club doit renseigner leur contenu et le faire vérifier juridiquement.', 'Estas páginas son siempre públicas. El club debe introducir el contenido y someterlo a revisión legal.'],
+        'Der Text ist unmittelbar öffentlich sichtbar. Eine rechtliche Prüfung erfolgt nicht automatisch.' => ['The text is visible to the public immediately. No legal review is performed automatically.', 'Le texte est immédiatement public. Aucune vérification juridique automatique n’est effectuée.', 'El texto es público de inmediato. No se realiza ninguna revisión legal automática.'],
         'Seiten' => ['Pages', 'Pages', 'Páginas'],
         'Seite' => ['Page', 'Page', 'Página'],
         'Derzeit keine veröffentlichten Seiten.' => ['There are currently no published pages.', 'Aucune page publiée pour le moment.', 'Actualmente no hay páginas publicadas.'],
@@ -2184,6 +2199,9 @@ return static function (string $domain, string $locale): array {
         'planning.template_applied' => ['%count% Termine ins Formular übernommen. Konflikte prüfen und anschließend Terminplanung speichern.', '%count% sessions applied to the form. Check conflicts, then save session planning.', '%count% séances appliquées au formulaire. Vérifiez les conflits puis enregistrez la planification.', '%count% sesiones aplicadas al formulario. Compruebe los conflictos y guarde la planificación.'],
     ];
     $validators = [
+        'Für diese Funktion existiert bereits eine Freigabe.' => ['Für diese Funktion existiert bereits eine Freigabe.', 'A publication already exists for this feature.', 'Une publication existe déjà pour cette fonction.', 'Ya existe una publicación para esta función.'],
+        'Diese Rechtsseite existiert für den Verein bereits.' => ['Diese Rechtsseite existiert für den Verein bereits.', 'This legal page already exists for the club.', 'Cette page juridique existe déjà pour le club.', 'Esta página legal ya existe para el club.'],
+        'Nur Seiten des eigenen Vereins können ausgewählt werden.' => ['Nur Seiten des eigenen Vereins können ausgewählt werden.', 'Only pages belonging to the club may be selected.', 'Seules les pages du club peuvent être sélectionnées.', 'Solo se pueden seleccionar páginas del propio club.'],
         'Mindestens einen Ausrüstungsartikel auswählen.' => ['Mindestens einen Ausrüstungsartikel auswählen.', 'Select at least one equipment item.', 'Sélectionnez au moins un article de matériel.', 'Seleccione al menos un artículo de equipo.'],
         'Für dieses Mitglied existiert bereits eine Buchung für diesen Termin.' => ['Für dieses Mitglied existiert bereits eine Buchung für diesen Termin.', 'This member already has a booking for this session.', 'Ce membre possède déjà une réservation pour cette séance.', 'Este socio ya tiene una reserva para esta sesión.'],
         'Bitte eine Ausbildungseinheit auswählen.' => ['Bitte eine Ausbildungseinheit auswählen.', 'Select a training unit.', 'Sélectionnez une unité de formation.', 'Seleccione una unidad de formación.'],
