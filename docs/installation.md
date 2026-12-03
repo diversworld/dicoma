@@ -90,7 +90,10 @@ Die Folgemigration `Version20261130231000` gleicht Indexnamen und den
 Doctrine-Typkommentar einer Freigabezeit ab, ohne Datensätze zu ändern. Sie prüft
 die erwarteten Index- und Spaltendefinitionen vor den DDL-Änderungen und bricht
 bei abweichendem Bestand ab; MySQL/MariaDB-DDL ist nicht transaktional. Vor einem
-erneuten Versuch muss der konkrete Bestand geprüft werden. Der Schemaabgleich
+erneuten Versuch muss der konkrete Bestand geprüft werden. Die Migration liest
+nur die benötigten Tabellen, um keinen vollständigen Doctrine-Schemavergleich
+auszulösen: Ein solcher Vergleich kann ältere JSON-kommentierte Textspalten
+auf MySQL 5.7 fälschlich ändern wollen. Der allgemeine Schemaabgleich
 meldet weiterhin die im Mapping vorhandenen, in der Migrationskette aber fehlenden
 `tank.baz_number` und `tank.manufacturer`: Pflichtstatus und Umgang mit etwaigen
 Bestandswerten sind fachlich zu klären, bevor diese Spalten migriert werden.
