@@ -202,6 +202,32 @@ final class MigrationChainTest extends TestCase
         }
     }
 
+    public function testIndexAlignmentDoesNotAlterAnExistingJsonCommentedTextColumn(): void
+    {
+        $this->migrate('20261130180000');
+        $this->connection->executeStatement("ALTER TABLE finance_annual_close MODIFY balances LONGTEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL COMMENT '(DC2Type:json)'");
+        $club = $this->createClub();
+        $this->connection->insert('user', ['user' => 'json-test', 'email' => 'json@example.invalid', 'roles' => '[]', 'password' => 'unused', 'is_verified' => 1]);
+        $this->connection->insert('finance_annual_close', [
+            'club_id' => $club, 'closed_by_id' => (int) $this->connection->lastInsertId(), 'year' => 2026,
+            'income_cents' => 42, 'expense_cents' => 10, 'balances' => '{"account":32}',
+            'sha256' => str_repeat('a', 64), 'closed_at' => '2026-11-30 12:00:00',
+        ]);
+        $before = $this->connection->fetchAllAssociative('SELECT * FROM finance_annual_close');
+        $metadataSql = "SELECT DATA_TYPE, COLUMN_TYPE, CHARACTER_SET_NAME, COLLATION_NAME, COLUMN_COMMENT, IS_NULLABLE, COLUMN_DEFAULT FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'finance_annual_close' AND COLUMN_NAME = 'balances'";
+        $metadata = $this->connection->fetchAssociative($metadataSql);
+
+        $this->migrate('20261130231000');
+        self::assertSame($before, $this->connection->fetchAllAssociative('SELECT * FROM finance_annual_close'));
+        self::assertSame($metadata, $this->connection->fetchAssociative($metadataSql));
+        $this->migrate('20261130180000');
+        self::assertSame($before, $this->connection->fetchAllAssociative('SELECT * FROM finance_annual_close'));
+        self::assertSame($metadata, $this->connection->fetchAssociative($metadataSql));
+        $this->migrate('20261130231000');
+        self::assertSame($before, $this->connection->fetchAllAssociative('SELECT * FROM finance_annual_close'));
+        self::assertSame($metadata, $this->connection->fetchAssociative($metadataSql));
+    }
+
     public function testWebsiteSettingsAndPortalPublicationMigrationsPreserveExistingClubs(): void
     {
         $this->migrate('20261130160000');

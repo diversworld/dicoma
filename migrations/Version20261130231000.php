@@ -22,15 +22,15 @@ final class Version20261130231000 extends AbstractMigration
 
     public function up(Schema $schema): void
     {
-        $this->align($schema, false);
+        $this->align(false);
     }
 
     public function down(Schema $schema): void
     {
-        $this->align($schema, true);
+        $this->align(true);
     }
 
-    private function align(Schema $schema, bool $reverse): void
+    private function align(bool $reverse): void
     {
         $this->abortIf(!$this->connection->getDatabasePlatform() instanceof AbstractMySQLPlatform, 'Only MySQL/MariaDB is supported.');
         $indexes = [
@@ -57,12 +57,15 @@ final class Version20261130231000 extends AbstractMigration
             ['board_task', 'fk_board_task_creator', 'IDX_88E88206B03A8386', 'created_by_id', false],
             ['board_task', 'fk_board_task_resolution', 'IDX_88E8820612A1C43A', 'resolution_id', false],
         ];
+        $manager = $this->connection->createSchemaManager();
+        $tableNames = array_map('strtolower', $manager->listTableNames());
+        $tables = [];
         $statements = [];
         foreach ($indexes as [$tableName, $old, $new, $column, $unique]) {
             $source = $reverse ? $new : $old;
             $target = $reverse ? $old : $new;
-            $this->abortIf(!$schema->hasTable($tableName), 'Missing table: ' . $tableName);
-            $table = $schema->getTable($tableName);
+            $this->abortIf(!in_array(strtolower($tableName), $tableNames, true), 'Missing table: ' . $tableName);
+            $table = $tables[$tableName] ??= $manager->introspectTable($tableName);
             $hasSource = $table->hasIndex($source);
             $hasTarget = $table->hasIndex($target);
             $this->abortIf($hasSource === $hasTarget, 'Expected exactly one index on ' . $tableName . ': ' . $source . ' or ' . $target);
