@@ -46,7 +46,7 @@ Das Archiv ist nur für den Systembenutzer lesbar. Git-Metadaten, Vendor-Dateien
 Bei symbolischen Links außerhalb dieser Bereiche wird das Update abgebrochen;
 deren Ziele müssen separat gesichert werden.
 
-Der Webprozess benötigt Schreibrechte für das Projekt, PHP-CLI, Composer, die
+Der ausführende Systembenutzer benötigt Schreibrechte für das Projekt, PHP-CLI, Composer, die
 PHP-Erweiterungen cURL und ZIP sowie `mysqldump` für MySQL/MariaDB oder `pg_dump`
 für PostgreSQL. Auf Shared-Hosting-Systemen kann der genaue Composer-Pfad in
 `.env.local` festgelegt werden, zum Beispiel
@@ -80,8 +80,11 @@ APP_ENV=prod APP_DEBUG=0 php bin/console app:software:update --maintenance-confi
 ```
 
 Der Befehl überprüft das neueste stabile Release erneut und erstellt das Backup vor
-der Installation. Sein Container verwendet einen separaten Cache, der durch das
-Neuerstellen des Produktionscaches nicht gelöscht wird. Die externe Zugriffssperre
+der Installation. Sein Container verwendet für jeden Aufruf einen eigenen Cache,
+der durch das Neuerstellen des Produktionscaches nicht gelöscht und beim regulären
+Prozessende entfernt wird. Bei einem gewaltsamen Prozessabbruch können Cache-Dateien
+unter `var/cache/updater` zurückbleiben; sie werden nicht wiederverwendet.
+Die externe Zugriffssperre
 bleibt erforderlich: Die Installation ist nicht atomar und der Befehl aktiviert
 keinen Wartungsmodus. Bei einem Abbruch nach Beginn der Installation ist das Backup
 vor einem erneuten Versuch wiederherzustellen. Vor der Freigabe den Cache, Dienste

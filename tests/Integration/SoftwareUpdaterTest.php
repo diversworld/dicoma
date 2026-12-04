@@ -97,8 +97,10 @@ final class SoftwareUpdaterTest extends TestCase
         $updateKernel = new UpdateKernel($environment, false);
         $normalKernel = new Kernel($environment, false);
         $filesystem = new Filesystem();
-        self::assertDirectoryDoesNotExist($updateKernel->getCacheDir());
+        $updateEnvironmentDir = dirname($updateKernel->getCacheDir());
+        self::assertDirectoryDoesNotExist($updateEnvironmentDir);
         self::assertDirectoryDoesNotExist($normalKernel->getCacheDir());
+        self::assertNotSame($updateKernel->getCacheDir(), (new UpdateKernel($environment, false))->getCacheDir());
 
         try {
             $updateKernel->boot();
@@ -113,7 +115,7 @@ final class SoftwareUpdaterTest extends TestCase
         } finally {
             $updateKernel->shutdown();
             $normalKernel->shutdown();
-            $filesystem->remove([$updateKernel->getCacheDir(), $normalKernel->getCacheDir()]);
+            $filesystem->remove([$updateEnvironmentDir, $normalKernel->getCacheDir()]);
         }
     }
 
