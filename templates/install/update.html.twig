@@ -14,7 +14,7 @@
             <div class="alert alert-warning mb-3">
                 <strong>Neue Version verfügbar:</strong> {{ softwareVersion.latest }}<br>
                 Installiert ist {{ softwareVersion.installed }}.<br>
-                Vor der Installation werden die Datenbank, Konfiguration und Projektdateien automatisch gesichert.
+                Die Installation erfolgt per PHP-CLI in einem extern abgesicherten Wartungsfenster.
             </div>
         {% else %}
             <div class="alert alert-success mb-3">
@@ -28,24 +28,12 @@
                 <input type="hidden" name="operation" value="check_version">
                 <button class="btn btn-primary btn-sm">Jetzt erneut prüfen</button>
             </form>
-            {% if softwareVersion.checked and softwareVersion.available %}
-                <form method="post" class="d-flex align-items-center gap-2" onsubmit="return confirm('Backup erstellen und Version {{ softwareVersion.latest }} installieren? Individuell geänderte Programmdateien werden überschrieben.');">
-                    <input type="hidden" name="_token" value="{{ csrf_token('installation_update') }}">
-                    <input type="hidden" name="operation" value="install_version">
-                    <input type="hidden" name="backup_confirmed" value="1">
-                    <button class="btn btn-warning btn-sm">Version {{ softwareVersion.latest }} mit Backup installieren</button>
-                </form>
-            {% endif %}
         </div>
         {% if softwareVersion.checked and softwareVersion.available %}
             <p class="text-muted small mt-3 mb-0">
-                Das Update benötigt PHP-CLI, Composer, PHP-cURL, PHP-Zip und
-                das zum Datenbanksystem passende Backup-Programm (mysqldump beziehungsweise pg_dump).
-                Ein Git-Arbeitsverzeichnis ist nicht erforderlich. Individuell geänderte Programmdateien
-                werden nach dem Backup überschrieben; Konfiguration und hochgeladene Dateien bleiben erhalten.
-                Die Backups werden im nicht öffentlich erreichbaren Verzeichnis <code>var/backups</code> gespeichert.
-                Für die Dauer des Updates müssen die Server-Timeouts ausreichend hoch eingestellt sein;
-                währenddessen sollten keine anderen Nutzer Änderungen vornehmen.
+                Webzugriffe und Hintergrundjobs müssen extern gestoppt und laufende Anfragen beendet sein.
+                Danach <code>APP_ENV=prod APP_DEBUG=0 php bin/console app:software:update --maintenance-confirmed</code>
+                ausführen. Weitere Hinweise stehen in der Installationsanleitung.
             </p>
         {% endif %}
     </div>

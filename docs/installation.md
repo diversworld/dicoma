@@ -35,9 +35,10 @@ Im Backend steht Superadministratoren unter **Installation & Funktionsprüfung**
 
 Dieselbe Seite prüft über die GitHub-Tags des Repositories `DICOMA_UPDATE_REPOSITORY` (Standard: `diversworld/dicoma`), ob eine neuere stabile Version als die installierte `VERSION` vorhanden ist. Das Ergebnis wird sechs Stunden zwischengespeichert; **Jetzt erneut prüfen** verwirft den Cache und fragt GitHub direkt erneut ab. Prüfen Sie installierte Releases ausschließlich anhand eines fachlich veröffentlichten Git-Tags; Pre-Release-Tags werden nicht als stabile Version akzeptiert.
 
-Wenn eine stabile neuere Version verfügbar ist, kann sie ein Superadministrator mit
-**Version mit Backup installieren** einspielen. Vor dem ersten Schreibzugriff auf den
-Anwendungscode erzeugt DiCoMa ein nur für den Systembenutzer zugängliches Verzeichnis
+Wenn eine stabile neuere Version verfügbar ist, wird sie in einem extern abgesicherten
+Wartungsfenster über die PHP-CLI installiert. Die Weboberfläche bietet nur die
+Versionsprüfung an. Vor dem ersten Schreibzugriff auf den Anwendungscode erzeugt
+DiCoMa ein nur für den Systembenutzer zugängliches Verzeichnis
 `var/backups` und ein
 Archiv mit Projektdateien, `.env.local`, privaten Dateien und einem Datenbank-Dump.
 Das Archiv ist nur für den Systembenutzer lesbar. Git-Metadaten, Vendor-Dateien,
@@ -69,12 +70,22 @@ Bei parallelen Update-Anfragen gewinnt nur der erste Vorgang.
 Das Zielrelease muss den archivbasierten Updater enthalten, damit dieser beim
 Update nicht durch einen älteren Git-basierten Updater ersetzt wird.
 
-Das Update läuft während der Webanfrage. PHP-, PHP-FPM-, Proxy- und Webserver-
-Timeouts müssen für Download, Backup, Composer und Migrationen ausreichend hoch
-eingestellt sein. Währenddessen sollten keine anderen Nutzer Änderungen vornehmen:
-Die Installation ist weder eine atomare Bereitstellung noch ein Wartungsmodus.
-Bei einem Abbruch nach Beginn der Installation ist das Backup vor einem erneuten
-Versuch wiederherzustellen.
+Webzugriffe am Webserver oder im Hosting-Panel sperren, laufende Anfragen beenden
+lassen und Hintergrundjobs sowie andere Datenbank- und Dateischreibzugriffe stoppen.
+Eine bloße Bestätigung oder das Unterlassen von Änderungen ersetzt diese Sperre
+nicht. Danach im Projektverzeichnis mit der zum Webserver passenden PHP-CLI:
+
+```sh
+APP_ENV=prod APP_DEBUG=0 php bin/console app:software:update --maintenance-confirmed
+```
+
+Der Befehl überprüft das neueste stabile Release erneut und erstellt das Backup vor
+der Installation. Sein Container verwendet einen separaten Cache, der durch das
+Neuerstellen des Produktionscaches nicht gelöscht wird. Die externe Zugriffssperre
+bleibt erforderlich: Die Installation ist nicht atomar und der Befehl aktiviert
+keinen Wartungsmodus. Bei einem Abbruch nach Beginn der Installation ist das Backup
+vor einem erneuten Versuch wiederherzustellen. Vor der Freigabe den Cache, Dienste
+und fachliche Abläufe prüfen; siehe [`DEPLOY-SERVER.md`](../DEPLOY-SERVER.md).
 
 Auf einem öffentlich erreichbaren Server muss `APP_DEBUG=0` auch in den
 Hosting-Umgebungsvariablen, lokalen Overrides und gegebenenfalls in einer

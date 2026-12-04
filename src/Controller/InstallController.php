@@ -12,9 +12,7 @@ use App\Service\InstallationEnvironmentValue;
 use App\Service\InstallationMigrator;
 use App\Service\GitVersionChecker;
 use App\Service\SingleClubMode;
-use App\Service\SoftwareUpdater;
 use Doctrine\ORM\EntityManagerInterface;
-use Psr\Log\LoggerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\Filesystem\Exception\IOExceptionInterface;
 use Symfony\Component\Filesystem\Filesystem;
@@ -124,8 +122,6 @@ final class InstallController extends AbstractController
         SingleClubMode $clubs,
         InstallationCatalog $catalog,
         EntityManagerInterface $em,
-        SoftwareUpdater $updater,
-        LoggerInterface $logger,
     ): Response
     {
         $club = $clubs->club();
@@ -139,32 +135,7 @@ final class InstallController extends AbstractController
                 return $this->redirectToRoute('admin_installation');
             }
             if ($request->request->getString('operation') === 'install_version') {
-                try {
-                    $status = $this->versions->check(true);
-                    if (!$status['checked']) {
-                        throw new \RuntimeException('Versionsprüfung nicht möglich: '.$status['error']);
-                    }
-                    if (!$status['available'] || $status['latest'] === null) {
-                        $this->addFlash('info', 'Die installierte Software ist bereits aktuell.');
-                        return $this->redirectToRoute('admin_installation');
-                    }
-                    if ($status['tag'] === null || $status['commit'] === null) {
-                        throw new \RuntimeException('Der Release-Commit konnte nicht geprüft werden.');
-                    }
-                    if ($request->request->getString('backup_confirmed') !== '1') {
-                        throw new \DomainException('Der automatische Backup-Schritt muss bestätigt werden.');
-                    }
-                    $result = $updater->install($status['latest'], $status['tag'], $status['commit']);
-                    $this->addFlash('success', sprintf(
-                        'DiCoMa wurde auf Version %s aktualisiert. Sicherheits-Backup: %s (%.1f MB).',
-                        $result['version'],
-                        basename($result['backup']),
-                        $result['backupSize'] / 1024 / 1024,
-                    ));
-                } catch (\Throwable $exception) {
-                    $logger->error('Software update failed.', ['exception' => $exception]);
-                    $this->addFlash('danger', $exception->getMessage());
-                }
+                $this->addFlash('warning', 'Softwareupdates müssen im Wartungsfenster über die PHP-CLI ausgeführt werden.');
                 return $this->redirectToRoute('admin_installation');
             }
             $component = (string) $request->request->get('component', '');

@@ -4,14 +4,20 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration;
 
+use App\Command\SoftwareUpdateCommand;
+use App\Kernel;
 use App\Service\GitVersionChecker;
 use App\Service\SoftwareBackup;
 use App\Service\SoftwareReleaseArchive;
 use App\Service\SoftwareUpdater;
+use App\UpdateKernel;
 use Doctrine\DBAL\DriverManager;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
+use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Process\Process;
 
 final class SoftwareUpdaterTest extends TestCase
 {
@@ -67,6 +73,48 @@ final class SoftwareUpdaterTest extends TestCase
         self::assertSame('old code', $zip->getFromName('src/app.php'));
         self::assertNotFalse($zip->getFromName('_database/database.dump'));
         $zip->close();
+    }
+
+    public function testCommandRequiresConfirmedMaintenanceAndProductionKernel(): void
+    {
+        $versions = new GitVersionChecker($this->root.'/project', new ArrayAdapter(), 'diversworld/dicoma');
+        $command = new SoftwareUpdateCommand($versions, $this->updater(), new UpdateKernel('prod', false));
+        $tester = new CommandTester($command);
+        self::assertSame(Command::FAILURE, $tester->execute([]));
+        self::assertStringContainsString('--maintenance-confirmed', $tester->getDisplay());
+        self::assertFileDoesNotExist($this->root.'/project/var/.dicoma-update-failed');
+
+        $command = new SoftwareUpdateCommand($versions, $this->updater(), new UpdateKernel('test', false));
+        $tester = new CommandTester($command);
+        self::assertSame(Command::FAILURE, $tester->execute(['--maintenance-confirmed' => true]));
+        self::assertStringContainsString('APP_ENV=prod', $tester->getDisplay());
+        self::assertFileDoesNotExist($this->root.'/project/var/.dicoma-update-failed');
+    }
+
+    public function testUpdateKernelSurvivesNormalCacheClear(): void
+    {
+        $environment = 'updatertest'.bin2hex(random_bytes(6));
+        $updateKernel = new UpdateKernel($environment, false);
+        $normalKernel = new Kernel($environment, false);
+        $filesystem = new Filesystem();
+        self::assertDirectoryDoesNotExist($updateKernel->getCacheDir());
+        self::assertDirectoryDoesNotExist($normalKernel->getCacheDir());
+
+        try {
+            $updateKernel->boot();
+            $normalKernel->boot();
+            $normalKernel->shutdown();
+            $clear = new Process([PHP_BINARY, 'bin/console', 'cache:clear', '--env='.$environment, '--no-debug'], dirname(__DIR__, 2), ['APP_ENV' => $environment, 'APP_DEBUG' => '0']);
+            $clear->setTimeout(120);
+            $clear->mustRun();
+
+            self::assertDirectoryExists($updateKernel->getCacheDir());
+            self::assertNotNull($updateKernel->getContainer()->get('router'));
+        } finally {
+            $updateKernel->shutdown();
+            $normalKernel->shutdown();
+            $filesystem->remove([$updateKernel->getCacheDir(), $normalKernel->getCacheDir()]);
+        }
     }
 
     public function testInstallsWithProjectLocalComposerPhar(): void

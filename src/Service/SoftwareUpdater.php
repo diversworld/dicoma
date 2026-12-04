@@ -21,6 +21,10 @@ final class SoftwareUpdater
     /** @return array{backup:string,backupSize:int,version:string} */
     public function install(string $version, string $tag, string $commit): array
     {
+        if (PHP_SAPI !== 'cli') {
+            throw new \RuntimeException('Softwareupdates müssen im Wartungsfenster über die PHP-CLI ausgeführt werden.');
+        }
+
         $normalized = GitVersionChecker::normalize($version);
         if ($normalized === null || GitVersionChecker::normalize($tag) !== $normalized
             || !preg_match('/^[a-f0-9]{40}$/D', $commit)) {

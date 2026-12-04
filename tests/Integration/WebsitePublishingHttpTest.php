@@ -42,6 +42,27 @@ final class WebsitePublishingHttpTest extends WebTestCase
         $this->member = $this->account('member', []);
     }
 
+    public function testSoftwareInstallationCannotBeStartedFromWebRequest(): void
+    {
+        $admin = $this->account('superadmin', [User::ROLE_SUPER_ADMIN]);
+        $this->client->loginUser($admin);
+        $this->client->request('GET', '/impressum');
+        $stack = static::getContainer()->get(\Symfony\Component\HttpFoundation\RequestStack::class);
+        $stack->push($this->client->getRequest());
+        try {
+            $token = (string) static::getContainer()->get('security.csrf.token_manager')->getToken('installation_update');
+            $this->client->getRequest()->getSession()->save();
+        } finally { $stack->pop(); }
+
+        $this->client->request('POST', '/admin/installation', [
+            '_token' => $token,
+            'operation' => 'install_version',
+            'backup_confirmed' => '1',
+        ]);
+        self::assertResponseRedirects('/admin/installation');
+        self::assertStringContainsString('PHP-CLI', implode(' ', $this->client->getRequest()->getSession()->getFlashBag()->get('warning')));
+    }
+
     public function testLegalPagesArePublicScopedEscapedAndShowMissingText(): void
     {
         $other = (new Club())->setName('Other club');
