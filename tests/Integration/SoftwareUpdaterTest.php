@@ -119,6 +119,26 @@ final class SoftwareUpdaterTest extends TestCase
         }
     }
 
+    public function testUpdateCommandRemovesItsCacheOnExit(): void
+    {
+        $environment = 'updatertest'.bin2hex(random_bytes(6));
+        $cacheDir = dirname((new UpdateKernel($environment, false))->getCacheDir());
+        self::assertDirectoryDoesNotExist($cacheDir);
+
+        try {
+            $process = new Process([PHP_BINARY, 'bin/console', 'app:software:update'], dirname(__DIR__, 2), ['APP_ENV' => $environment, 'APP_DEBUG' => '0']);
+            $process->setTimeout(120);
+            $process->run();
+
+            self::assertSame(1, $process->getExitCode());
+            self::assertStringContainsString('--maintenance-confirmed', $process->getOutput().$process->getErrorOutput());
+            self::assertDirectoryExists($cacheDir);
+            self::assertEmpty(iterator_to_array(new \FilesystemIterator($cacheDir)));
+        } finally {
+            (new Filesystem())->remove($cacheDir);
+        }
+    }
+
     public function testInstallsWithProjectLocalComposerPhar(): void
     {
         $this->archive(['VERSION' => '1.0.4', 'src/app.php' => 'new code']);
