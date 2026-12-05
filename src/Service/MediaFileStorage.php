@@ -59,7 +59,11 @@ final class MediaFileStorage
 
     public function path(MediaFile $file): string
     {
-        $name = $file->getStorageName();
+        return $this->pathForName($file->getStorageName());
+    }
+
+    public function pathForName(string $name): string
+    {
         if (!preg_match('/^[a-f0-9]{40}\.(jpg|png|webp|pdf|docx|xlsx|pptx)$/D', $name)) {
             throw new \LogicException('Ungültiger Dateiname in der Mediathek.');
         }

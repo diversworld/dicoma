@@ -221,6 +221,52 @@ final class ClubEventBookingHttpTest extends WebTestCase
         self::assertNull($this->em->find(ClubEvent::class, $id));
     }
 
+    public function testStandaloneEventCanBeRestoredFromRecycleBin(): void
+    {
+        $event = $this->event('paid');
+        $id = $event->getId();
+        $this->client->loginUser($this->admin);
+        $crawler = $this->client->request('GET', '/admin/club-events');
+        $this->client->submit($crawler->filter('form[action="/admin/club-events/'.$id.'/delete"]')->form());
+        self::assertResponseStatusCodeSame(303);
+        self::assertNull($this->em->find(ClubEvent::class, $id));
+        $super = $this->account('recycle-events-super', true, [User::ROLE_SUPER_ADMIN]);
+        $this->client->loginUser($super);
+        $crawler = $this->client->request('GET', '/admin/recycle-bin');
+        self::assertResponseIsSuccessful();
+        $this->client->submit($crawler->selectButton('Wiederherstellen')->form());
+        self::assertResponseRedirects('/admin/recycle-bin', 303);
+        $this->em->clear();
+        self::assertNotNull($this->em->find(ClubEvent::class, $id));
+        $this->client->request('GET', '/events/'.$id);
+        self::assertResponseIsSuccessful();
+    }
+
+    public function testEventRestoreRejectsSchedulingConflictsWithoutLosingTheEntry(): void
+    {
+        $event = $this->event('paid');
+        $event->setResponsible($this->member->getMember());
+        $this->em->flush();
+        $id = $event->getId();
+        $this->client->loginUser($this->admin);
+        $crawler = $this->client->request('GET', '/admin/club-events');
+        $this->client->submit($crawler->filter('form[action="/admin/club-events/'.$id.'/delete"]')->form());
+        $other = $this->event('paid');
+        $other->setResponsible($this->em->find(Member::class, $this->member->getMember()->getId()));
+        $other->setTitle('Another event');
+        $this->em->flush();
+        $super = $this->account('conflict-events-super', true, [User::ROLE_SUPER_ADMIN]);
+        $this->client->loginUser($super);
+        $crawler = $this->client->request('GET', '/admin/recycle-bin');
+        $this->client->submit($crawler->selectButton('Wiederherstellen')->form());
+        self::assertResponseRedirects('/admin/recycle-bin', 303);
+        $this->client->followRedirect();
+        self::assertSelectorTextContains('body', 'bereits eingeteilt');
+        $this->em->clear();
+        self::assertNull($this->em->find(ClubEvent::class, $id));
+        self::assertSame(1, $this->em->getRepository(\App\Entity\RecycleBinEntry::class)->count([]));
+    }
+
     public function testInvalidPricesNeverCreateAnEvent(): void
     {
         $this->client->loginUser($this->admin);

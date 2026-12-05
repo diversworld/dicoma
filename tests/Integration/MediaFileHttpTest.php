@@ -138,6 +138,96 @@ final class MediaFileHttpTest extends WebTestCase
         self::assertResponseStatusCodeSame(403);
     }
 
+    public function testDeletedMediaIsProtectedAndCanBeRestoredOnlyWithItsOriginalBytes(): void
+    {
+        $this->client->loginUser($this->press);
+        $content = "%PDF-1.4\n%%EOF\n";
+        $file = $this->upload('recycle.pdf', $content);
+        $id = $file->getId();
+        $path = static::getContainer()->get(MediaFileStorage::class)->path($file);
+        $this->post('/admin/media/'.$id.'/delete', 'media_delete_'.$id);
+        self::assertResponseRedirects('/admin/media', 303);
+        $this->em->clear();
+        self::assertNull($this->em->find(MediaFile::class, $id));
+        self::assertFileExists($path);
+        $this->client->request('GET', '/admin/media/'.$id);
+        self::assertResponseStatusCodeSame(404);
+        $this->client->request('GET', '/admin/recycle-bin');
+        self::assertResponseStatusCodeSame(403);
+
+        $super = $this->account('media-super', [User::ROLE_SUPER_ADMIN], $this->em->find(Club::class, $this->club->getId()));
+        $this->client->loginUser($super);
+        $crawler = $this->client->request('GET', '/admin/recycle-bin');
+        $form = $crawler->selectButton('Wiederherstellen')->form();
+        unlink($path);
+        $this->client->submit($form);
+        self::assertResponseRedirects('/admin/recycle-bin', 303);
+        $this->client->followRedirect();
+        self::assertSelectorTextContains('body', 'Datei ist nicht lesbar oder fehlt');
+        $form = $this->client->getCrawler()->selectButton('Wiederherstellen')->form();
+        file_put_contents($path, 'changed');
+        $this->client->submit($form);
+        self::assertResponseRedirects('/admin/recycle-bin', 303);
+        $this->client->followRedirect();
+        self::assertSelectorTextContains('body', 'Datei wurde verändert');
+        self::assertNull($this->em->find(MediaFile::class, $id));
+        file_put_contents($path, $content);
+        $this->client->submit($this->client->getCrawler()->selectButton('Wiederherstellen')->form());
+        self::assertResponseRedirects('/admin/recycle-bin', 303);
+        $this->em->clear();
+        self::assertNotNull($this->em->find(MediaFile::class, $id));
+        self::assertSame($content, file_get_contents($path));
+        $this->client->loginUser($this->press);
+        $this->client->request('GET', '/admin/media/'.$id);
+        self::assertResponseIsSuccessful();
+    }
+
+    public function testExpiredMediaPurgeIsRetryableAndDoesNotDeleteChangedFiles(): void
+    {
+        $this->client->loginUser($this->press);
+        $content = "%PDF-1.4\n%%EOF\n";
+        $file = $this->upload('expired.pdf', $content);
+        $id = $file->getId();
+        $path = static::getContainer()->get(MediaFileStorage::class)->path($file);
+        $this->post('/admin/media/'.$id.'/delete', 'media_delete_'.$id);
+        $this->em->getConnection()->executeStatement("UPDATE recycle_bin_entry SET expires_at = '2000-01-01 00:00:00'");
+        $this->em->clear();
+        $tester = new \Symfony\Component\Console\Tester\CommandTester(static::getContainer()->get(\App\Command\RecycleBinPurgeCommand::class));
+        file_put_contents($path, 'changed');
+        try {
+            $tester->execute(['--apply' => true]);
+            self::fail('Changed files must not be purged.');
+        } catch (\RuntimeException) {
+            self::assertFileExists($path);
+            self::assertSame(1, $this->em->getRepository(\App\Entity\RecycleBinEntry::class)->count([]));
+        }
+        file_put_contents($path, $content);
+        $replacement = new MediaFile($this->em->find(Club::class, $this->club->getId()), $file->getStorageName(), 'replacement.pdf', 'application/pdf', strlen($content), '');
+        $this->em->persist($replacement);
+        $this->em->flush();
+        try {
+            $tester->execute(['--apply' => true]);
+            self::fail('A file used by a new record must not be purged.');
+        } catch (\RuntimeException) {
+            self::assertFileExists($path);
+            self::assertSame(1, $this->em->getRepository(\App\Entity\RecycleBinEntry::class)->count([]));
+        }
+        $this->em->remove($replacement);
+        $this->em->flush();
+        self::assertSame(0, $tester->execute(['--apply' => true]));
+        self::assertFileDoesNotExist($path);
+        self::assertSame(0, $this->em->getRepository(\App\Entity\RecycleBinEntry::class)->count([]));
+
+        $file = $this->upload('retry.pdf', $content);
+        $path = static::getContainer()->get(MediaFileStorage::class)->path($file);
+        $this->post('/admin/media/'.$file->getId().'/delete', 'media_delete_'.$file->getId());
+        $this->em->getConnection()->executeStatement("UPDATE recycle_bin_entry SET expires_at = '2000-01-01 00:00:00'");
+        $this->em->clear();
+        unlink($path);
+        self::assertSame(0, $tester->execute(['--apply' => true]));
+        self::assertSame(0, $this->em->getRepository(\App\Entity\RecycleBinEntry::class)->count([]));
+    }
+
     public function testFunctionFolderPermissionsRestrictListsAndDirectFileRequests(): void
     {
         $function = new ClubFunction($this->club, 'Ablage lesen');
@@ -720,7 +810,7 @@ final class MediaFileHttpTest extends WebTestCase
         $this->em->find(WebsitePublication::class, $id)->setImage(null); $this->em->flush();
         $this->post('/admin/media/'.$imageId.'/delete', 'media_delete_'.$imageId);
         self::assertNull($this->em->find(MediaFile::class, $imageId));
-        self::assertFileDoesNotExist($this->root.'/files/website_media/'.$image->getStorageName());
+        self::assertFileExists($this->root.'/files/website_media/'.$image->getStorageName());
     }
 
     public function testCourseAndScheduleImageReferencesPreventMediaDeletion(): void

@@ -71,6 +71,13 @@ Neue Fehler müssen trotzdem vor Produktivsetzung bewertet und behoben werden.
   `php bin/console app:membership:monthly-billing --period=YYYY-MM --due=YYYY-MM-DD --confirm`
 - Datenschutzbereinigung nur nach Fachfreigabe und zunächst als Dry-Run:
   `php bin/console app:privacy:retention`
+- Täglich: `php bin/console app:recycle-bin:purge --apply`. Ohne `--apply`
+  werden abgelaufene Einträge nur gezählt. Derzeit werden nur Website-Inhalte,
+  unabhängige Veranstaltungen und Mediendateien erfasst; andere Löschungen
+  sowie technische und Datenschutzlöschungen sind nicht im Papierkorb.
+  Einträge sind 30 Tage wiederherstellbar und werden erst durch diesen Job
+  dauerhaft gelöscht. Datenbank und private Mediendateien konsistent sichern;
+  Fehler bei der Bereinigung überwachen und vor erneutem Start beheben.
 
 Jobs mit Output und Exitcode überwachen. Keine Bank-, E-Mail- oder
 Verschlüsselungssecrets in Logs aufnehmen. Bei mehreren Ausführungsknoten die

@@ -7,7 +7,7 @@ namespace App\Controller\Admin;
 use App\Entity\{Club, ClubEvent, Courses, FileAction, MediaFile, MediaFolder, MediaFolderPermission, Schedule, User, WebsitePublication};
 use App\Enum\PermissionAction;
 use App\Security\FolderPermissions;
-use App\Service\{AdminClubContext, FileManager, MediaFileStorage, MembershipRoleContinuity, PublicWebsite};
+use App\Service\{AdminClubContext, FileManager, MediaFileStorage, MembershipRoleContinuity, PublicWebsite, RecycleBin};
 use Doctrine\DBAL\Exception\ForeignKeyConstraintViolationException;
 use Doctrine\ORM\EntityManagerInterface;
 use Psr\Container\ContainerInterface;
@@ -329,34 +329,37 @@ final class MediaFileController extends AbstractController
     }
 
     #[Route('/{id}/delete', name: 'admin_media_delete', requirements: ['id' => '\d+'], methods: ['POST'])]
-    public function delete(int $id, Request $request, EntityManagerInterface $em, MediaFileStorage $storage, PublicWebsite $website): Response
+    public function delete(int $id, Request $request, EntityManagerInterface $em, RecycleBin $recycleBin, PublicWebsite $website): Response
     {
         if (!$this->isCsrfTokenValid('media_delete_'.$id, $request->request->getString('_token'))) { throw $this->createAccessDeniedException('Ungültiger CSRF-Token.'); }
         $club = $this->club($website);
         $removed = null;
         try {
-            $response = $this->withClubLock($club, $em, function (Club $lockedClub) use ($id, $em, $website, &$removed): Response {
-                $file = $this->owned($id, $em, $website);
-                $this->requirePermission($lockedClub, $file->getFolder(), FileAction::DELETE);
-                if ($em->getRepository(WebsitePublication::class)->count(['image' => $file]) > 0
-                    || $em->getRepository(ClubEvent::class)->count(['image' => $file]) > 0
-                    || $em->getRepository(Courses::class)->count(['mediaImage' => $file]) > 0
-                    || $em->getRepository(Schedule::class)->count(['mediaImage' => $file]) > 0) {
-                    $this->addFlash('warning', 'Verwendete Dateien können nicht gelöscht werden.');
-                } else {
-                    $em->remove($file);
-                    $em->flush();
-                    $removed = $file;
-                }
-                return $this->redirectToRoute('admin_media_index', $this->folderParameters($file->getFolder()), Response::HTTP_SEE_OTHER);
+            $response = $this->withClubLock($club, $em, function (Club $lockedClub) use ($id, $em, $website, $recycleBin, &$removed): Response {
+                return $em->getConnection()->transactional(function () use ($lockedClub, $id, $em, $website, $recycleBin, &$removed): Response {
+                    $file = $this->owned($id, $em, $website);
+                    $em->refresh($file, \Doctrine\DBAL\LockMode::PESSIMISTIC_WRITE);
+                    $this->requirePermission($lockedClub, $file->getFolder(), FileAction::DELETE);
+                    if ($em->getRepository(WebsitePublication::class)->count(['image' => $file]) > 0
+                        || $em->getRepository(ClubEvent::class)->count(['image' => $file]) > 0
+                        || $em->getRepository(Courses::class)->count(['mediaImage' => $file]) > 0
+                        || $em->getRepository(Schedule::class)->count(['mediaImage' => $file]) > 0) {
+                        $this->addFlash('warning', 'Verwendete Dateien können nicht gelöscht werden.');
+                    } else {
+                        $recycleBin->archive($file, $this->getUser()?->getUserIdentifier() ?? 'system');
+                        $em->remove($file);
+                        $em->flush();
+                        $removed = $file;
+                    }
+                    return $this->redirectToRoute('admin_media_index', $this->folderParameters($file->getFolder()), Response::HTTP_SEE_OTHER);
+                });
             });
         } catch (ForeignKeyConstraintViolationException) {
             $this->addFlash('warning', 'Die Datei wurde inzwischen einem Inhalt zugeordnet und kann nicht gelöscht werden.');
             return $this->redirectToRoute('admin_media_index', [], Response::HTTP_SEE_OTHER);
         }
         if ($removed !== null) {
-            $storage->delete($removed);
-            $this->addFlash('success', 'Datei gelöscht.');
+            $this->addFlash('success', 'Datei in den Papierkorb verschoben.');
         }
         return $response;
     }

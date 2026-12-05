@@ -9,7 +9,7 @@
     </form>
 {% endif %}
 {% if field.customOption('canDelete') %}
-    <form method="post" action="{{ path('admin_website_editorial_delete', {'_locale': app.request.locale, entityId: publication.id}) }}" onsubmit="return confirm({{ 'Beitrag dauerhaft löschen?'|trans|json_encode|e('html_attr') }});">
+    <form method="post" action="{{ path('admin_website_editorial_delete', {'_locale': app.request.locale, entityId: publication.id}) }}" onsubmit="return confirm({{ 'Beitrag in den Papierkorb verschieben?'|trans|json_encode|e('html_attr') }});">
         <input type="hidden" name="_token" value="{{ csrf_token('website_publication_delete_' ~ publication.id) }}">
         <input type="hidden" name="version" value="{{ publication.version }}">
         <input type="hidden" name="return_to_crud" value="{{ publication.kind }}">

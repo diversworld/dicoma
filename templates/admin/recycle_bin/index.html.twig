@@ -1,0 +1,33 @@
+{% extends 'admin/portal_layout.html.twig' %}
+{% block content_title %}Papierkorb{% endblock %}
+{% block main %}
+    {% for type, messages in app.flashes %}{% for message in messages %}<div class="alert alert-{{ type }}" role="status">{{ message }}</div>{% endfor %}{% endfor %}
+    <p>Hier erscheinen Website-Seiten, Artikel, Neuigkeiten, Mediendateien und Veranstaltungen ohne abhängige Buchungen oder Dokumente. Andere Löschungen werden noch nicht erfasst.</p>
+    <p>Einträge können 30 Tage lang wiederhergestellt werden. Verknüpfte Bilder bleiben während dieser Zeit geschützt. Fehlende Verknüpfungen oder ein geändertes Datenbankschema können die Wiederherstellung verhindern.</p>
+    <div class="table-responsive">
+        <table class="table">
+            <thead><tr><th>Objekt</th><th>Verein</th><th>Gelöscht von</th><th>Gelöscht am (UTC)</th><th>Wiederherstellbar bis (UTC)</th><th>Aktion</th></tr></thead>
+            <tbody>
+            {% for entry in entries %}
+                <tr>
+                    <td>{{ entry.title }} ({{ entry.objectType == 'event' ? 'Veranstaltung' : (entry.objectType == 'media' ? 'Mediendatei' : 'Website-Inhalt') }})</td>
+                    <td>{{ entry.club.name }}</td>
+                    <td>{{ entry.deletedBy }}</td>
+                    <td>{{ entry.deletedAt|date('d.m.Y H:i', 'UTC') }}</td>
+                    <td>{{ entry.expiresAt|date('d.m.Y H:i', 'UTC') }}</td>
+                    <td>
+                        {% if entry.expiresAt > now %}
+                            <form method="post" action="{{ path('admin_recycle_bin_restore', {id: entry.id}) }}">
+                                <input type="hidden" name="_token" value="{{ csrf_token('recycle_restore_' ~ entry.id) }}">
+                                <button class="btn btn-sm btn-primary" type="submit">Wiederherstellen</button>
+                            </form>
+                        {% else %}Abgelaufen{% endif %}
+                    </td>
+                </tr>
+            {% else %}
+                <tr><td colspan="6">Der Papierkorb ist leer.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+{% endblock %}

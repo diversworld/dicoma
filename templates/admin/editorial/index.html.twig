@@ -57,7 +57,7 @@
             </td>
             <td>
                 {% if canEdit %}<a href="{{ path('admin_website_editorial_edit', {'_locale': app.request.locale, entityId: publication.id}) }}">Bearbeiten / Freigabe ändern</a>{% endif %}
-                {% if canDelete %}<form method="post" action="{{ path('admin_website_editorial_delete', {'_locale': app.request.locale, entityId: publication.id}) }}" onsubmit="return confirm('{{ 'Beitrag dauerhaft löschen?'|trans|escape('js') }}')">
+                {% if canDelete %}<form method="post" action="{{ path('admin_website_editorial_delete', {'_locale': app.request.locale, entityId: publication.id}) }}" onsubmit="return confirm('{{ 'Beitrag in den Papierkorb verschieben?'|trans|escape('js') }}')">
                     <input type="hidden" name="_token" value="{{ csrf_token('website_publication_delete_' ~ publication.id) }}">
                     <input type="hidden" name="version" value="{{ publication.version }}">
                     <button class="btn btn-sm btn-danger" type="submit">{{ 'Beitrag löschen'|trans }}</button>

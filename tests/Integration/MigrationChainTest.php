@@ -70,6 +70,38 @@ final class MigrationChainTest extends TestCase
         $this->migrate('20261016194500');
     }
 
+    public function testRecycleBinMigrationMatchesItsMappingAndProtectsReferences(): void
+    {
+        $this->connection->executeStatement('CREATE TABLE club (id INT NOT NULL PRIMARY KEY) ENGINE = InnoDB');
+        $this->connection->executeStatement('CREATE TABLE media_file (id INT NOT NULL PRIMARY KEY) ENGINE = InnoDB');
+        require_once dirname(__DIR__, 2).'/migrations/Version20261205160000.php';
+        $migration = new \DoctrineMigrations\Version20261205160000($this->connection, new \Psr\Log\NullLogger());
+        $migration->up(new Schema());
+        foreach ($migration->getSql() as $query) {
+            $this->connection->executeStatement($query->getStatement(), $query->getParameters(), $query->getTypes());
+        }
+        $config = ORMSetup::createAttributeMetadataConfiguration([dirname(__DIR__, 2).'/src/Entity'], true);
+        $config->setNamingStrategy(new UnderscoreNamingStrategy(CASE_LOWER, true));
+        $validator = new SchemaValidator(EntityManager::create($this->connection, $config));
+        self::assertSame([], array_values(array_filter(
+            $validator->getUpdateSchemaList(),
+            static fn (string $sql): bool => preg_match('/\brecycle_bin_entry\b/i', $sql) === 1,
+        )));
+        $this->connection->insert('club', ['id' => 1]);
+        $this->connection->insert('media_file', ['id' => 1]);
+        $this->connection->insert('recycle_bin_entry', [
+            'club_id' => 1, 'image_id' => 1, 'object_type' => 'publication', 'object_id' => 1,
+            'title' => 'Synthetic', 'deleted_by' => 'test', 'deleted_at' => '2026-01-01 00:00:00',
+            'expires_at' => '2026-01-31 00:00:00', 'snapshot' => '{}',
+        ]);
+        try {
+            $this->connection->delete('media_file', ['id' => 1]);
+            self::fail('A recycled publication must protect its image.');
+        } catch (\Doctrine\DBAL\Exception\ForeignKeyConstraintViolationException) {
+            self::assertSame(1, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM media_file'));
+        }
+    }
+
     public function testIndexAndApprovalMetadataAlignmentPreservesExistingRecords(): void
     {
         $previous = '0';

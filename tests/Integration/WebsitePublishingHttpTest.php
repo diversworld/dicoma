@@ -693,6 +693,121 @@ final class WebsitePublishingHttpTest extends WebTestCase
         self::assertNull($this->em->find(WebsitePublication::class, $legacyId));
     }
 
+    public function testRecycleBinRestoresEditorialContentAndProtectsItsImage(): void
+    {
+        $this->em->getConnection()->executeStatement('PRAGMA foreign_keys = ON');
+        $admin = $this->account('recycle-super', [User::ROLE_SUPER_ADMIN]);
+        $image = new MediaFile($this->club, str_repeat('f', 40).'.jpg', 'saved.jpg', 'image/jpeg', 10, '');
+        $article = $this->publication('Recoverable article', true);
+        $article->setImage($image);
+        $this->em->persist($image); $this->em->flush();
+        $articleId = $article->getId(); $imageId = $image->getId();
+        $this->client->loginUser($this->press);
+        $crawler = $this->client->request('GET', $this->publicationCrudUrl(WebsiteArticleCrudController::class, Crud::PAGE_INDEX));
+        $this->client->submit($crawler->filter('form[action="/admin/de/editorial/'.$articleId.'/delete"]')->form());
+        self::assertResponseStatusCodeSame(303);
+        self::assertNull($this->em->find(WebsitePublication::class, $articleId));
+        $this->client->request('GET', '/news/'.$articleId);
+        self::assertResponseStatusCodeSame(404);
+        $this->client->request('GET', '/admin/recycle-bin');
+        self::assertResponseStatusCodeSame(403);
+        try {
+            $this->em->getConnection()->delete('media_file', ['id' => $imageId]);
+            self::fail('A recycled publication must retain its image.');
+        } catch (\Doctrine\DBAL\Exception\ForeignKeyConstraintViolationException) {
+            self::assertNotNull($this->em->find(MediaFile::class, $imageId));
+        }
+
+        $this->client->loginUser($admin);
+        $crawler = $this->client->request('GET', '/admin/recycle-bin');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('body', 'Recoverable article');
+        $form = $crawler->selectButton('Wiederherstellen')->form();
+        $this->client->request('POST', $form->getUri(), ['_token' => 'invalid']);
+        self::assertResponseStatusCodeSame(403);
+        $this->client->submit($form);
+        self::assertResponseRedirects('/admin/recycle-bin', 303);
+        $this->em->clear();
+        $restored = $this->em->find(WebsitePublication::class, $articleId);
+        self::assertNotNull($restored);
+        self::assertSame($imageId, $restored->getImage()->getId());
+        $this->client->request('GET', '/news/'.$articleId);
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('h1', 'Recoverable article');
+        self::assertSame(0, $this->em->getRepository(\App\Entity\RecycleBinEntry::class)->count([]));
+    }
+
+    public function testRecycleBinRejectsConflictsAndExpiresAfterThirtyDays(): void
+    {
+        $article = $this->publication('Conflicting article', true);
+        $articleId = $article->getId();
+        $admin = $this->account('recycle-conflict-super', [User::ROLE_SUPER_ADMIN]);
+        $this->client->loginUser($this->press);
+        $crawler = $this->client->request('GET', $this->publicationCrudUrl(WebsiteArticleCrudController::class, Crud::PAGE_INDEX));
+        $this->client->submit($crawler->filter('form[action="/admin/de/editorial/'.$articleId.'/delete"]')->form());
+        $entry = $this->em->getRepository(\App\Entity\RecycleBinEntry::class)->findOneBy([]);
+        self::assertSame(30 * 86400, $entry->getExpiresAt()->getTimestamp() - $entry->getDeletedAt()->getTimestamp());
+        $entryId = $entry->getId();
+        $this->em->getConnection()->insert('website_publication', $entry->getSnapshot());
+        $this->client->loginUser($admin);
+        $crawler = $this->client->request('GET', '/admin/recycle-bin');
+        $form = $crawler->selectButton('Wiederherstellen')->form();
+        $this->client->submit($form);
+        self::assertResponseRedirects('/admin/recycle-bin', 303);
+        $this->client->followRedirect();
+        self::assertSelectorTextContains('body', 'steht im Konflikt');
+        self::assertNotNull($this->em->find(\App\Entity\RecycleBinEntry::class, $entryId));
+
+        $this->em->getConnection()->executeStatement('UPDATE recycle_bin_entry SET expires_at = ? WHERE id = ?', ['2000-01-01 00:00:00', $entryId]);
+        $this->em->clear();
+        $this->client->request('GET', '/admin/recycle-bin');
+        self::assertSelectorTextContains('body', 'Abgelaufen');
+        self::assertSelectorNotExists('form[action="/admin/recycle-bin/'.$entryId.'/restore"]');
+        $this->client->submit($form);
+        self::assertResponseRedirects('/admin/recycle-bin', 303);
+        $this->client->followRedirect();
+        self::assertSelectorTextContains('body', 'Aufbewahrungsfrist ist abgelaufen');
+        self::assertNotNull($this->em->find(\App\Entity\RecycleBinEntry::class, $entryId));
+        $tester = new \Symfony\Component\Console\Tester\CommandTester(static::getContainer()->get(\App\Command\RecycleBinPurgeCommand::class));
+        self::assertSame(0, $tester->execute([]));
+        self::assertStringContainsString('abgelaufen: 1', $tester->getDisplay());
+        self::assertSame(1, $this->em->getRepository(\App\Entity\RecycleBinEntry::class)->count([]));
+        self::assertSame(0, $tester->execute(['--apply' => true]));
+        self::assertSame(0, $this->em->getRepository(\App\Entity\RecycleBinEntry::class)->count([]));
+    }
+
+    public function testRecycleBinKeepsEntriesWhenReferencesOrSnapshotSchemaAreInvalid(): void
+    {
+        $this->em->getConnection()->executeStatement('PRAGMA foreign_keys = ON');
+        $article = $this->publication('Invalid snapshot', true);
+        $admin = $this->account('recycle-invalid-super', [User::ROLE_SUPER_ADMIN]);
+        $this->client->loginUser($this->press);
+        $crawler = $this->client->request('GET', $this->publicationCrudUrl(WebsiteArticleCrudController::class, Crud::PAGE_INDEX));
+        $this->client->submit($crawler->filter('form[action="/admin/de/editorial/'.$article->getId().'/delete"]')->form());
+        $entry = $this->em->getRepository(\App\Entity\RecycleBinEntry::class)->findOneBy([]);
+        $snapshot = $entry->getSnapshot();
+        $snapshot['course_id'] = 999999;
+        $this->em->getConnection()->update('recycle_bin_entry', ['snapshot' => json_encode($snapshot, JSON_THROW_ON_ERROR)], ['id' => $entry->getId()]);
+        $this->em->clear();
+        $this->client->loginUser($admin);
+        $crawler = $this->client->request('GET', '/admin/recycle-bin');
+        $this->client->submit($crawler->selectButton('Wiederherstellen')->form());
+        self::assertResponseRedirects('/admin/recycle-bin', 303);
+        $this->client->followRedirect();
+        self::assertSelectorTextContains('body', 'Ein verknüpftes Objekt fehlt');
+        self::assertSame(1, $this->em->getRepository(\App\Entity\RecycleBinEntry::class)->count([]));
+
+        unset($snapshot['course_id']);
+        $this->em->getConnection()->update('recycle_bin_entry', ['snapshot' => json_encode($snapshot, JSON_THROW_ON_ERROR)], ['id' => $entry->getId()]);
+        $this->em->clear();
+        $crawler = $this->client->request('GET', '/admin/recycle-bin');
+        $this->client->submit($crawler->selectButton('Wiederherstellen')->form());
+        self::assertResponseRedirects('/admin/recycle-bin', 303);
+        $this->client->followRedirect();
+        self::assertSelectorTextContains('body', 'aktuellen Schema');
+        self::assertSame(1, $this->em->getRepository(\App\Entity\RecycleBinEntry::class)->count([]));
+    }
+
     public function testArticleImageSizeAndTextPositionAreEditableAndRendered(): void
     {
         $image = new MediaFile($this->club, str_repeat('a', 40).'.jpg', 'article.jpg', 'image/jpeg', 10, '');

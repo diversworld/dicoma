@@ -9,7 +9,7 @@ use App\Enum\{PermissionAction, PermissionModule};
 use App\Form\ClubEventType;
 use App\Form\MediaImageType;
 use App\Security\{EditorialAccess, FolderPermissions, ModuleAccess};
-use App\Service\{AdminClubContext, ClubEventBooking, ClubEventConflictService, ClubEventSeries, FrontendCourseRegistrationService, MediaFileStorage, MembershipRoleContinuity};
+use App\Service\{AdminClubContext, ClubEventBooking, ClubEventConflictService, ClubEventSeries, FrontendCourseRegistrationService, MediaFileStorage, MembershipRoleContinuity, RecycleBin};
 use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 use Psr\Log\LoggerInterface;
@@ -285,16 +285,16 @@ final class ClubEventAdminController extends AbstractController
     }
 
     #[Route('/{id}/delete', name: 'admin_club_event_delete', requirements: ['id' => '\d+'], methods: ['POST'])]
-    public function delete(int $id, Request $request, EntityManagerInterface $em, LoggerInterface $logger): Response
+    public function delete(int $id, Request $request, EntityManagerInterface $em, RecycleBin $recycleBin, LoggerInterface $logger): Response
     {
         $deletedClub = null;
-        $response = $this->withWriteLock($request, $em, function () use ($id, $request, $em, &$deletedClub): Response {
+        $response = $this->withWriteLock($request, $em, function () use ($id, $request, $em, $recycleBin, &$deletedClub): Response {
             $this->requireWebsite(PermissionAction::DELETE);
             if (!$this->isCsrfTokenValid('event_admin_delete_'.$id, $request->request->getString('_token'))) {
                 throw $this->createAccessDeniedException('Ungültiger CSRF-Token.');
             }
             $event = $this->event($id, $em);
-            return $em->getConnection()->transactional(function () use ($em, $event, &$deletedClub): Response {
+            return $em->getConnection()->transactional(function () use ($em, $event, $recycleBin, &$deletedClub): Response {
                 $em->refresh($event, LockMode::PESSIMISTIC_WRITE);
                 $dependencies = [];
                 foreach ([
@@ -312,6 +312,7 @@ final class ClubEventAdminController extends AbstractController
                     return $this->eventRedirect($event);
                 }
                 $deletedClub = $event->getClub()->getId();
+                $recycleBin->archive($event, $this->getUser()?->getUserIdentifier() ?? 'system');
                 $em->remove($event);
                 $em->flush();
                 $this->addFlash('success', 'Veranstaltung gelöscht.');

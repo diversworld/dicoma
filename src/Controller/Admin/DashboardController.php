@@ -43,6 +43,7 @@ use App\Controller\Admin\MemberTankCheckBookingCrudController;
 use App\Service\TankInspectionOverview;
 use App\Service\PublicWebsite;
 use App\Service\PortalNavigation;
+use App\Service\RecycleBin;
 use App\Service\AdminClubContext;
 use App\Service\MembershipRoleContinuity;
 use App\Service\BoardDashboard;
@@ -499,11 +500,11 @@ class DashboardController extends AbstractDashboardController
     }
 
     #[AdminRoute(path: '/editorial/{entityId}/delete', name: 'website_editorial_delete', options: ['methods' => ['POST'], 'requirements' => ['entityId' => '\d+']])]
-    public function deleteWebsitePublication(int $entityId, Request $request, PublicWebsite $website, PortalNavigation $navigation, \Psr\Log\LoggerInterface $logger): Response
+    public function deleteWebsitePublication(int $entityId, Request $request, PublicWebsite $website, PortalNavigation $navigation, RecycleBin $recycleBin, \Psr\Log\LoggerInterface $logger): Response
     {
         $clubId = null;
-        $response = $this->em->getConnection()->transactional(function () use ($entityId, $request, $website, &$clubId): Response {
-            return $this->withEditorialWriteLock($request, function () use ($entityId, $request, $website, &$clubId): Response {
+        $response = $this->em->getConnection()->transactional(function () use ($entityId, $request, $website, $recycleBin, &$clubId): Response {
+            return $this->withEditorialWriteLock($request, function () use ($entityId, $request, $website, $recycleBin, &$clubId): Response {
             $club = $this->editorialClub($website, PermissionAction::DELETE);
             $publication = $this->em->getRepository(WebsitePublication::class)->findOneBy(['id' => $entityId, 'club' => $club]);
             if ($publication === null) { throw $this->createNotFoundException(); }
@@ -531,6 +532,7 @@ class DashboardController extends AbstractDashboardController
                 $this->addFlash('danger', 'Löschen nicht möglich: Die Seite wird noch von Unterseiten, Artikeln oder den Website-Anzeigeeinstellungen verwendet.');
                 return $this->editorialRedirect($request, $publication->getKind());
             }
+            $recycleBin->archive($publication, $this->getUser()?->getUserIdentifier() ?? 'system');
             $this->em->remove($publication);
             $this->em->flush();
             $clubId = $club->getId();
@@ -1059,6 +1061,7 @@ class DashboardController extends AbstractDashboardController
                 ...($canAudit ? [MenuItem::linkToRoute('Audit & Datenschutz', 'fa fa-shield-halved', 'admin_privacy')] : []),
                 ...($canSystem ? [MenuItem::linkToRoute('Vereinsfunktionen & Rollen', 'fa fa-user-shield', 'admin_club_functions')] : []),
                 ...($this->isGranted(User::ROLE_SUPER_ADMIN) ? [MenuItem::linkToRoute('Installation & Funktionsprüfung', 'fa fa-screwdriver-wrench', 'admin_installation')] : []),
+                ...($this->isGranted(User::ROLE_SUPER_ADMIN) ? [MenuItem::linkToRoute('Papierkorb', 'fa fa-trash', 'admin_recycle_bin')] : []),
                 ...($websiteSettings
                     ? [MenuItem::linkToUrl('Website-Anzeige', 'fa fa-globe', $this->generateUrl('admin_settings_website'))] : []),
                 ...($this->barAccess->isManager() && $this->barAccess->selectedClubIsMembershipClub()
@@ -1091,6 +1094,7 @@ class DashboardController extends AbstractDashboardController
             ] : []),
 
             MenuItem::section('Tägliche Verwaltung'),
+            MenuItem::linkToRoute('Papierkorb', 'fa fa-trash', 'admin_recycle_bin')->setPermission('ROLE_SUPER_ADMIN'),
             MenuItem::linkToRoute('Dateiverwaltung', 'fa fa-folder-open', 'admin_media_index'),
             MenuItem::linkToRoute('Thekendienste und Thekenkasse', 'fa fa-mug-hot', 'admin_portal_bar_duty')
                 ->setPermission('ROLE_BAR_MANAGER'),
