@@ -37,13 +37,7 @@ final class WebsitePublicationType extends AbstractType
                 'choice_label' => 'title',
                 'required' => false,
                 'placeholder' => $kind === 'page' ? 'Hauptebene' : 'Keine Zuordnung',
-                'query_builder' => static fn (EntityRepository $repository) => $repository->createQueryBuilder('parent')
-                    ->where('parent.club = :club AND parent.kind = :kind')
-                    ->andWhere('parent.id != :current OR :current = 0')
-                    ->setParameter('club', $options['club'])
-                    ->setParameter('kind', 'page')
-                    ->setParameter('current', $builder->getData()->getId() ?? 0)
-                    ->orderBy('parent.sortOrder')->addOrderBy('parent.title'),
+                'query_builder' => static fn (EntityRepository $repository) => self::parentQuery($repository, $options['club'], $builder->getData()),
                 'help' => $kind === 'page'
                     ? 'Unterseiten werden unter dieser Seite im Menü angezeigt.'
                     : 'Der Artikel erscheint auf der ausgewählten Seite.',
@@ -62,11 +56,7 @@ final class WebsitePublicationType extends AbstractType
                 'required' => false,
                 'placeholder' => 'Keine Sparte',
                 'choice_label' => static fn (Sport $sport): string => $sport->getName().($sport->isActive() ? '' : ' (inaktiv)'),
-                'query_builder' => static fn (EntityRepository $repository) => $repository->createQueryBuilder('s')
-                    ->where('s.club = :club AND (s.active = true OR s = :current)')
-                    ->setParameter('club', $options['club'])
-                    ->setParameter('current', $builder->getData()->getDivision())
-                    ->orderBy('s.sortOrder')->addOrderBy('s.name'),
+                'query_builder' => static fn (EntityRepository $repository) => self::divisionQuery($repository, $options['club'], $builder->getData()),
             ])
             ->add('image', MediaImageType::class, [
                 'club' => $options['club'],
@@ -134,5 +124,25 @@ final class WebsitePublicationType extends AbstractType
         $resolver->setAllowedTypes('club', Club::class);
         $resolver->setAllowedTypes('image_locked', 'bool');
         $resolver->setAllowedValues('publication_kind', ['page', 'article', 'event']);
+    }
+
+    public static function parentQuery(EntityRepository $repository, Club $club, WebsitePublication $publication): \Doctrine\ORM\QueryBuilder
+    {
+        return $repository->createQueryBuilder('parent')
+            ->where('parent.club = :club AND parent.kind = :kind')
+            ->andWhere('parent.id != :current OR :current = 0')
+            ->setParameter('club', $club)
+            ->setParameter('kind', 'page')
+            ->setParameter('current', $publication->getId() ?? 0)
+            ->orderBy('parent.sortOrder')->addOrderBy('parent.title');
+    }
+
+    public static function divisionQuery(EntityRepository $repository, Club $club, WebsitePublication $publication): \Doctrine\ORM\QueryBuilder
+    {
+        return $repository->createQueryBuilder('s')
+            ->where('s.club = :club AND (s.active = true OR s = :current)')
+            ->setParameter('club', $club)
+            ->setParameter('current', $publication->getDivision())
+            ->orderBy('s.sortOrder')->addOrderBy('s.name');
     }
 }

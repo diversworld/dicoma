@@ -116,13 +116,13 @@ final class PortalNavigation
                     ['label' => 'Artikel & Neuigkeiten', 'route' => 'admin_website_article_index'],
                     ['label' => 'Website-Seiten', 'route' => 'admin_website_page_index'],
                 ];
-                $roles['Website-Redaktion'][] = ['label' => 'Veranstaltungsbuchungen', 'route' => 'admin_club_events'];
+                $roles['Website-Redaktion'][] = ['label' => 'Veranstaltungsbuchungen', 'route' => 'admin_event_management_index'];
             } elseif ($this->editorialAccess->can(PermissionAction::CREATE)) {
                 $roles['Website-Redaktion'] = [
                     ['label' => 'Neuen Artikel erstellen', 'route' => 'admin_website_article_new'],
                     ['label' => 'Neue Website-Seite erstellen', 'route' => 'admin_website_page_new'],
                 ];
-                $roles['Website-Redaktion'][] = ['label' => 'Veranstaltung anlegen', 'route' => 'admin_club_event_new'];
+                $roles['Website-Redaktion'][] = ['label' => 'Veranstaltung anlegen', 'route' => 'admin_event_management_new'];
             }
             if ($this->editorialAccess->canViewSettings()) {
                 $roles['Website-Redaktion'][] = ['label' => 'Website-Anzeige', 'route' => 'admin_settings_website'];

@@ -23,6 +23,7 @@ use EasyCorp\Bundle\EasyAdminBundle\Dto\SearchDto;
 use EasyCorp\Bundle\EasyAdminBundle\Field\BooleanField;
 use EasyCorp\Bundle\EasyAdminBundle\Field\DateField;
 use EasyCorp\Bundle\EasyAdminBundle\Field\TextField;
+use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Security\Http\Attribute\IsGranted;
 
 #[IsGranted('ROLE_USER')]
@@ -31,6 +32,7 @@ final class ClubFunctionCrudController extends AbstractCrudController
     public function __construct(
         private readonly AdminClubContext $clubContext,
         private readonly ModuleAccess $modules,
+        #[Autowire('%env(bool:CLUB_FUNCTION_MEMBERSHIP_ENABLED)%')] private readonly bool $functionModelEnabled,
     ) {}
 
     public static function getEntityFqcn(): string { return ClubFunction::class; }
@@ -54,6 +56,10 @@ final class ClubFunctionCrudController extends AbstractCrudController
             && $this->modules->can($user, $club, PermissionModule::SYSTEM, PermissionAction::CREATE);
         $canEdit = $user instanceof User && $club !== null
             && $this->modules->can($user, $club, PermissionModule::SYSTEM, PermissionAction::EDIT);
+        if (!$this->functionModelEnabled && $this->isGranted(User::ROLE_ADMIN)) {
+            $actions->add(Crud::PAGE_INDEX, Action::new('legacyRoles', 'Bisherige Rollen verwalten')
+                ->linkToRoute('admin_delegated_roles')->createAsGlobalAction());
+        }
         return $actions
             ->disable(Action::NEW, Action::EDIT, Action::DELETE, Action::BATCH_DELETE, Action::DETAIL)
             ->add(Crud::PAGE_INDEX, Action::new('functionCreate', 'Funktion anlegen')

@@ -117,6 +117,9 @@ final class Phase3RoleAuthorizationHttpTest extends WebTestCase
         $target = $this->account('new-function-target', [], $this->club);
         $board = $this->account('new-function-board', [User::ROLE_BOARD], $this->club);
         $this->client->loginUser($admin);
+        $this->client->request('GET', '/admin/de/club-function');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorNotExists('.action-legacyRoles');
         $crawler = $this->client->request('GET', '/admin/club-functions/new');
         self::assertResponseIsSuccessful();
         $form = $crawler->filter('form[name="form"]')->form();
@@ -243,6 +246,13 @@ final class Phase3RoleAuthorizationHttpTest extends WebTestCase
         $this->client->followRedirect();
         self::assertResponseIsSuccessful();
         self::assertSelectorTextContains('body', 'noch nicht aktiv');
+        $crawler = $this->client->getCrawler();
+        $this->client->click($crawler->filter('.action-legacyRoles')->link());
+        if ($this->client->getResponse()->isRedirect()) {
+            $this->client->followRedirect();
+        }
+        self::assertResponseIsSuccessful();
+        self::assertSelectorExists('a[href="/admin/roles/functions/ROLE_INSTRUCTOR/members"]');
         $crawler = $this->client->request('GET', '/admin/club-functions/new');
         self::assertResponseIsSuccessful();
         self::assertSelectorTextContains('.alert-warning', 'noch nicht aktiv');
@@ -360,10 +370,12 @@ final class Phase3RoleAuthorizationHttpTest extends WebTestCase
         $this->client->request('GET', '/admin/settings');
         self::assertResponseRedirects('/admin/settings/membership', 303);
         $this->client->followRedirect();
-        self::assertSelectorExists('aside.sidebar a[href*="routeName=admin_delegated_roles"]');
-        self::assertSelectorExists('aside.sidebar a[href*="routeName=admin_club_functions"]');
+        self::assertSelectorExists('aside.sidebar a[href*="/admin/de/club-function"]');
         self::assertSelectorExists('aside.sidebar a[href*="routeName=admin_settings_membership"]');
         self::assertSelectorExists('aside.sidebar a[href*="routeName=admin_settings_contributions"]');
+        $this->client->request('GET', '/admin/de/club-function');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorExists('.action-legacyRoles');
         $this->client->request('GET', '/admin/roles');
         self::assertResponseIsSuccessful();
         self::assertSelectorExists('aside.sidebar');

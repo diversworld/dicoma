@@ -13,7 +13,7 @@
     <input type="hidden" name="_token" value="{{ csrf_token('event_admin_delete_' ~ event.id) }}">
     <button type="submit" class="btn btn-danger">Veranstaltung löschen</button>
 </form><p>Das Löschen ist bei vorhandenen Anmeldungen, Zahlungen, Dokumenten oder Serienterminen gesperrt.</p>{% endif %}
-{% if not event.cancelled and canEditEvent %}<a href="{{ path('admin_club_event_edit', {id: event.id}) }}">Veranstaltung bearbeiten</a>{% endif %}
+{% if not event.cancelled and canEditEvent %}<a href="{{ path('admin_event_management_edit', {entityId: event.id}) }}">Veranstaltung bearbeiten</a>{% endif %}
 {% if canFinance %}
 <h2>Veranstaltungsdokumente</h2>
 <p>Gemeinsame Dokumente sind für bestätigte Teilnehmende sichtbar. Individuelle Dokumente sind nur für die gewählte Anmeldung zugänglich. Bei Warteliste, Storno oder Veranstaltungsabsage ist kein Zugriff möglich. Dateien werden nicht in der allgemeinen Dateiverwaltung angezeigt.</p>

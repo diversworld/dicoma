@@ -35,9 +35,12 @@ final class ClubEventAdminController extends AbstractController
     ) {}
 
     #[Route('', name: 'admin_club_events', methods: ['GET'])]
-    public function index(EntityManagerInterface $em): Response
+    public function index(EntityManagerInterface $em, Request $request): Response
     {
         $this->requireWebsite(PermissionAction::READ);
+        if ($em->getRepository(WebsitePublication::class)->count(['club' => $this->club(), 'kind' => 'event']) === 0) {
+            return $this->redirectToRoute('admin_event_management_index', ['_locale' => $request->getLocale()]);
+        }
         $events = array_map(static fn (ClubEvent $event): array => [
             'source' => 'booking', 'event' => $event, 'legacy' => null, 'startsAt' => $event->getStartsAt(),
         ], $em->getRepository(ClubEvent::class)->findBy(['club' => $this->club()]));

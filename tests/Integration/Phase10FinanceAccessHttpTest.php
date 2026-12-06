@@ -75,12 +75,12 @@ final class Phase10FinanceAccessHttpTest extends WebTestCase
             'treasurer' => [
                 User::ROLE_TREASURER,
                 ['finance:read', 'accounting:read', 'membership:read', 'governance:read', 'audit:read', 'files:read', 'website:read', 'training:read', 'equipment:read', 'equipment_cash:read', 'bar_cash:read', 'system:read'],
-                ['membership-finance', 'accounting', 'governance', 'privacy', 'media', 'editorial', 'admin_portal_training_portal', 'equipment_manager_dashboard', 'equipment_manager_cashbook', 'bar_duty_cash', 'admin_club_functions'],
+                ['membership-finance', 'accounting', 'governance', 'privacy', 'media', 'website-article', 'website-page', 'event-management', 'admin_portal_training_portal', 'equipment_manager_dashboard', 'equipment_manager_cashbook', 'bar_duty_cash', 'club-function'],
             ],
             'board' => [
                 User::ROLE_BOARD,
                 ['membership:read', 'governance:read', 'finance:read', 'website:read', 'files:read', 'audit:read', 'training:read', 'equipment:read', 'equipment_cash:read', 'bar_cash:read', 'system:read'],
-                ['membership-finance', 'governance', 'privacy', 'media', 'editorial', 'admin_portal_training_portal', 'equipment_manager_dashboard', 'equipment_manager_cashbook', 'bar_duty_cash', 'admin_club_functions'],
+                ['membership-finance', 'governance', 'privacy', 'media', 'website-article', 'website-page', 'event-management', 'admin_portal_training_portal', 'equipment_manager_dashboard', 'equipment_manager_cashbook', 'bar_duty_cash', 'club-function'],
             ],
             'secretary' => [
                 User::ROLE_SECRETARY,
@@ -90,7 +90,7 @@ final class Phase10FinanceAccessHttpTest extends WebTestCase
             'press' => [
                 User::ROLE_PRESS_OFFICER,
                 ['website:read', 'files:read'],
-                ['editorial', 'media'],
+                ['website-article', 'website-page', 'event-management', 'media'],
             ],
             'trainer' => [
                 User::ROLE_INSTRUCTOR,

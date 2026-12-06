@@ -39,6 +39,186 @@ final class ClubEventBookingHttpTest extends WebTestCase
         $this->guest = $this->account('guest', false);
     }
 
+    public function testEventCrudCreatesAndEditsUsingStandardForms(): void
+    {
+        $this->client->loginUser($this->admin);
+        $this->client->request('GET', '/admin/de/event-management');
+        self::assertResponseIsSuccessful();
+        $this->client->request('GET', '/admin/de/event-management/new');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorExists('form.ea-new-form');
+        $form = $this->client->getCrawler()->filter('button.action-saveAndReturn')->form();
+        $this->client->submit($form, [
+            'ClubEvent[title]' => 'Standard CRUD event',
+            'ClubEvent[description]' => 'Meeting',
+            'ClubEvent[pricing]' => 'paid',
+            'ClubEvent[memberFeeCents]' => '12,50',
+            'ClubEvent[guestFeeCents]' => '20,00',
+            'ClubEvent[startsAt]' => '2028-06-01T18:00',
+            'ClubEvent[endsAt]' => '2028-06-01T20:00',
+            'ClubEvent[location]' => 'Clubhouse',
+            'ClubEvent[recurrence]' => 'weekly',
+            'ClubEvent[recurrenceUntil]' => '2028-06-08',
+        ]);
+        self::assertResponseRedirects();
+        $event = $this->em->getRepository(ClubEvent::class)->findOneBy(['title' => 'Standard CRUD event', 'seriesParent' => null]);
+        self::assertNotNull($event);
+        self::assertSame(1250, $event->getMemberFeeCents());
+        self::assertSame(1, $this->em->getRepository(ClubEvent::class)->count(['seriesParent' => $event]));
+        $this->client->request('GET', '/admin/de/event-management/'.$event->getId().'/edit');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorExists('form.ea-edit-form');
+        $form = $this->client->getCrawler()->filter('button.action-saveAndReturn')->form();
+        $this->client->submit($form, ['ClubEvent[title]' => 'Edited CRUD event']);
+        self::assertResponseRedirects();
+        self::assertSame('Edited CRUD event', $this->em->find(ClubEvent::class, $event->getId())->getTitle());
+        $this->client->request('GET', '/admin/de/event-management');
+        self::assertSelectorTextContains('body', 'Edited CRUD event');
+        self::assertSelectorExists('tr[data-id="'.$event->getId().'"] .action-bookings');
+    }
+
+    public function testEventCrudLinksToExistingLegacyEventsOnlyInSelectedClub(): void
+    {
+        $otherClub = (new Club())->setName('Other club');
+        $foreign = new WebsitePublication($otherClub);
+        $foreign->setKind('event');
+        $foreign->setTitle('Foreign legacy event');
+        $this->em->persist($otherClub);
+        $this->em->persist($foreign);
+        $this->em->flush();
+        $this->client->loginUser($this->admin);
+        $this->client->request('GET', '/admin/de/event-management');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorNotExists('.action-legacyEvents');
+
+        $legacy = new WebsitePublication($this->club);
+        $legacy->setKind('event');
+        $legacy->setTitle('Existing legacy event');
+        $this->em->persist($legacy);
+        $this->em->flush();
+        $crawler = $this->client->request('GET', '/admin/de/event-management');
+        self::assertResponseIsSuccessful();
+        $this->client->click($crawler->filter('.action-legacyEvents')->link());
+        if ($this->client->getResponse()->isRedirect()) {
+            $this->client->followRedirect();
+        }
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('body', 'Existing legacy event');
+        self::assertSelectorTextNotContains('body', 'Foreign legacy event');
+    }
+
+    public function testEventCrudProtectsRegisteredEventsAndUsesRecycleBin(): void
+    {
+        $event = $this->event('paid');
+        $id = $event->getId();
+        $this->client->loginUser($this->admin);
+        $this->client->request('GET', '/admin/de/event-management/'.$id.'/edit');
+        $form = $this->client->getCrawler()->filter('button.action-saveAndReturn')->form();
+        $registration = new ClubEventRegistration($event, $this->guest->getPerson(), 'registered', 2000, 'guest');
+        $this->em->persist($registration); $this->em->flush();
+        $this->client->submit($form, ['ClubEvent[title]' => 'Blocked update']);
+        self::assertResponseStatusCodeSame(409);
+        self::assertNotSame('Blocked update', $this->em->find(ClubEvent::class, $id)->getTitle());
+        $crawler = $this->client->request('GET', '/admin/de/event-management');
+        self::assertSelectorNotExists('tr[data-id="'.$id.'"] .action-edit');
+        $url = $crawler->filter('tr[data-id="'.$id.'"] .action-delete')->attr('formaction');
+        $token = $crawler->filter('#action-confirmation-form input[name="token"]')->attr('value');
+        $this->client->request('GET', '/admin/de/event-management/'.$id);
+        self::assertResponseIsSuccessful();
+        self::assertSelectorNotExists('.action-edit');
+        $this->client->request('POST', $url, ['token' => 'bad']);
+        self::assertResponseStatusCodeSame(403);
+        $this->client->request('POST', $url, ['token' => $token]);
+        self::assertResponseRedirects();
+        self::assertNotNull($this->em->find(ClubEvent::class, $id));
+
+        $empty = $this->event('paid');
+        $emptyId = $empty->getId();
+        $crawler = $this->client->request('GET', '/admin/de/event-management');
+        $url = $crawler->filter('tr[data-id="'.$emptyId.'"] .action-delete')->attr('formaction');
+        $token = $crawler->filter('#action-confirmation-form input[name="token"]')->attr('value');
+        $this->client->request('POST', $url, ['token' => $token]);
+        self::assertResponseRedirects();
+        self::assertNull($this->em->find(ClubEvent::class, $emptyId));
+        self::assertSame(1, $this->em->getRepository(\App\Entity\RecycleBinEntry::class)->count([]));
+    }
+
+    public function testFunctionModelEventCrudPreservesImageAndRechecksPermissions(): void
+    {
+        $event = $this->event('paid');
+        $image = new MediaFile($this->club, str_repeat('b', 40).'.png', 'confidential.png', 'image/png', 1, 'Secret image description');
+        $event->setImage($image);
+        $function = new ClubFunction($this->club, 'Event CRUD editor');
+        $function->setModulePermissions(['website:read', 'website:edit']);
+        $this->em->persist($image); $this->em->persist($function);
+        $this->em->persist(new ClubFunctionAssignment($function, $this->member)); $this->em->flush();
+        $id = $event->getId(); $imageId = $image->getId(); $functionId = $function->getId();
+        $this->client->loginUser($this->member);
+        $this->client->request('GET', '/admin/de/event-management/'.$id.'/edit');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorExists('select[name="ClubEvent[image]"][disabled]');
+        self::assertSelectorTextNotContains('body', 'Secret image description');
+        $form = $this->client->getCrawler()->filter('button.action-saveAndReturn')->form();
+        $this->client->submit($form, ['ClubEvent[title]' => 'Edited without image access']);
+        self::assertResponseRedirects();
+        self::assertSame($imageId, $this->em->find(ClubEvent::class, $id)->getImage()?->getId());
+        $this->client->request('GET', '/admin/de/event-management/'.$id.'/edit');
+        $form = $this->client->getCrawler()->filter('button.action-saveAndReturn')->form();
+        $this->em->find(ClubFunction::class, $functionId)->setModulePermissions(['website:read']);
+        $this->em->flush();
+        $this->client->submit($form, ['ClubEvent[title]' => 'Revoked update']);
+        self::assertResponseStatusCodeSame(403);
+        self::assertSame('Edited without image access', $this->em->find(ClubEvent::class, $id)->getTitle());
+    }
+
+    public function testEventCrudRejectsInvalidPrices(): void
+    {
+        $this->client->loginUser($this->admin);
+        $this->client->request('GET', '/admin/de/event-management/new');
+        $form = $this->client->getCrawler()->filter('button.action-saveAndReturn')->form();
+        $this->client->submit($form, [
+            'ClubEvent[title]' => 'Invalid event',
+            'ClubEvent[description]' => 'Meeting',
+            'ClubEvent[pricing]' => 'paid',
+            'ClubEvent[memberFeeCents]' => '0',
+            'ClubEvent[guestFeeCents]' => '0',
+            'ClubEvent[startsAt]' => '2028-06-01T18:00',
+            'ClubEvent[endsAt]' => '2028-06-01T20:00',
+            'ClubEvent[location]' => 'Clubhouse',
+        ]);
+        self::assertSelectorTextContains('body', 'kostenpflichtige Veranstaltungen zwei positive Beträge');
+        self::assertSame(0, $this->em->getRepository(ClubEvent::class)->count([]));
+    }
+
+    public function testEventCrudRejectsSchedulingConflictsAndForeignEvents(): void
+    {
+        $event = $this->event('paid');
+        $event->setResponsible($this->member->getMember());
+        $otherClub = (new Club())->setName('Foreign club');
+        $foreign = new ClubEvent($otherClub);
+        $foreign->setTitle('Foreign event');
+        $foreign->setDescription('Description');
+        $foreign->setStartsAt(new \DateTimeImmutable('2028-07-01'));
+        $foreign->setEndsAt(new \DateTimeImmutable('2028-07-02'));
+        $foreign->setLocation('Other venue');
+        $this->em->persist($otherClub); $this->em->persist($foreign); $this->em->flush();
+        $this->client->loginUser($this->admin);
+        $this->client->request('GET', '/admin/de/event-management/'.$foreign->getId().'/edit');
+        self::assertResponseStatusCodeSame(404);
+        $this->client->request('GET', '/admin/de/event-management/new');
+        $form = $this->client->getCrawler()->filter('button.action-saveAndReturn')->form();
+        $this->client->submit($form, [
+            'ClubEvent[title]' => 'Conflicting event',
+            'ClubEvent[description]' => 'Meeting',
+            'ClubEvent[startsAt]' => $event->getStartsAt()->format('Y-m-d\TH:i'),
+            'ClubEvent[endsAt]' => $event->getEndsAt()->format('Y-m-d\TH:i'),
+            'ClubEvent[location]' => 'Clubhouse',
+            'ClubEvent[responsible]' => (string) $this->member->getMember()->getId(),
+        ]);
+        self::assertSelectorTextContains('body', 'bereits eingeteilt');
+        self::assertNull($this->em->getRepository(ClubEvent::class)->findOneBy(['title' => 'Conflicting event']));
+    }
+
     public function testBackendCreatesPaidEventAndGuestsAndMembersPayDifferentPrices(): void
     {
         $this->client->loginUser($this->admin);
@@ -141,6 +321,7 @@ final class ClubEventBookingHttpTest extends WebTestCase
         $created = $this->em->getRepository(ClubEvent::class)->findOneBy(['title' => 'New event']);
         self::assertSame($this->club->getId(), $created->getClub()->getId());
         $this->client->request('GET', '/admin/club-events');
+        $this->client->followRedirect();
         self::assertSelectorTextContains('body', 'Own event');
         self::assertSelectorTextNotContains('body', 'Other event');
         $this->client->request('GET', '/admin/club-events/'.$own->getId());
@@ -192,8 +373,7 @@ final class ClubEventBookingHttpTest extends WebTestCase
         }
         self::assertNotNull($this->em->find(ClubEventPayment::class, $payment->getId()));
         self::assertNotNull($this->em->find(ClubEventDocument::class, $document->getId()));
-        $crawler = $this->client->request('GET', '/admin/club-events');
-        $this->client->submit($crawler->filter('form[action="/admin/club-events/'.$emptyId.'/delete"]')->form());
+        $this->submitEventCrudDelete($emptyId);
         self::assertResponseRedirects('/admin/club-events', 303);
         self::assertNull($this->em->find(ClubEvent::class, $emptyId));
         $this->client->request('GET', '/events/'.$emptyId);
@@ -226,8 +406,7 @@ final class ClubEventBookingHttpTest extends WebTestCase
         $event = $this->event('paid');
         $id = $event->getId();
         $this->client->loginUser($this->admin);
-        $crawler = $this->client->request('GET', '/admin/club-events');
-        $this->client->submit($crawler->filter('form[action="/admin/club-events/'.$id.'/delete"]')->form());
+        $this->submitEventCrudDelete($id);
         self::assertResponseStatusCodeSame(303);
         self::assertNull($this->em->find(ClubEvent::class, $id));
         $super = $this->account('recycle-events-super', true, [User::ROLE_SUPER_ADMIN]);
@@ -249,8 +428,7 @@ final class ClubEventBookingHttpTest extends WebTestCase
         $this->em->flush();
         $id = $event->getId();
         $this->client->loginUser($this->admin);
-        $crawler = $this->client->request('GET', '/admin/club-events');
-        $this->client->submit($crawler->filter('form[action="/admin/club-events/'.$id.'/delete"]')->form());
+        $this->submitEventCrudDelete($id);
         $other = $this->event('paid');
         $other->setResponsible($this->em->find(Member::class, $this->member->getMember()->getId()));
         $other->setTitle('Another event');
@@ -558,14 +736,15 @@ final class ClubEventBookingHttpTest extends WebTestCase
         self::assertSelectorNotExists('a[href="/admin/club-events/'.$eventId.'/image"]');
         $this->client->request('GET', '/admin/club-events/'.$eventId.'/image');
         self::assertResponseStatusCodeSame(403);
-        $this->client->request('GET', '/admin/club-events/'.$eventId.'/edit');
+        $this->client->request('GET', '/admin/de/event-management/'.$eventId.'/edit');
         self::assertResponseIsSuccessful();
-        self::assertSelectorNotExists('select[name="club_event[image]"]');
-        $this->client->submitForm('Veranstaltung speichern', ['club_event[title]' => 'Updated event']);
-        self::assertResponseRedirects('/admin/club-events/'.$eventId, 303);
+        self::assertSelectorExists('select[name="ClubEvent[image]"][disabled]');
+        $form = $this->client->getCrawler()->filter('button.action-saveAndReturn')->form();
+        $this->client->submit($form, ['ClubEvent[title]' => 'Updated event']);
+        self::assertResponseRedirects();
         self::assertSame($imageId, $this->em->find(ClubEvent::class, $eventId)->getImage()?->getId());
-        $this->client->request('GET', '/admin/club-events/'.$eventId.'/edit');
-        $form = $this->client->getCrawler()->selectButton('Veranstaltung speichern')->form(['club_event[title]' => 'Forbidden update']);
+        $this->client->request('GET', '/admin/de/event-management/'.$eventId.'/edit');
+        $form = $this->client->getCrawler()->filter('button.action-saveAndReturn')->form(['ClubEvent[title]' => 'Forbidden update']);
         $function = $this->em->find(ClubFunction::class, $functionId);
         $function->setModulePermissions(['website:read']); $this->em->flush();
         $this->client->submit($form);
@@ -584,15 +763,15 @@ final class ClubEventBookingHttpTest extends WebTestCase
         $this->client->loginUser($this->member);
         $this->client->request('GET', '/admin/club-events');
         self::assertResponseStatusCodeSame(403);
-        $this->client->request('GET', '/admin/club-events/new');
+        $this->client->request('GET', '/admin/de/event-management/new');
         self::assertResponseIsSuccessful();
-        self::assertSelectorExists('a[href="/admin/club-events/new"]');
-        $form = $this->client->getCrawler()->selectButton('Veranstaltung speichern')->form([
-            'club_event[title]' => 'New event', 'club_event[description]' => 'Test description',
-            'club_event[pricing]' => 'paid', 'club_event[memberFeeCents]' => '10,00', 'club_event[guestFeeCents]' => '20,00',
-            'club_event[startsAt]' => (new \DateTimeImmutable('+10 days 18:00'))->format('Y-m-d\TH:i'),
-            'club_event[endsAt]' => (new \DateTimeImmutable('+10 days 20:00'))->format('Y-m-d\TH:i'),
-            'club_event[location]' => 'Clubhouse',
+        self::assertSelectorExists('form.ea-new-form');
+        $form = $this->client->getCrawler()->filter('button.action-saveAndReturn')->form([
+            'ClubEvent[title]' => 'New event', 'ClubEvent[description]' => 'Test description',
+            'ClubEvent[pricing]' => 'paid', 'ClubEvent[memberFeeCents]' => '10,00', 'ClubEvent[guestFeeCents]' => '20,00',
+            'ClubEvent[startsAt]' => (new \DateTimeImmutable('+10 days 18:00'))->format('Y-m-d\TH:i'),
+            'ClubEvent[endsAt]' => (new \DateTimeImmutable('+10 days 20:00'))->format('Y-m-d\TH:i'),
+            'ClubEvent[location]' => 'Clubhouse',
         ]);
         $function = $this->em->find(ClubFunction::class, $functionId);
         $function->setModulePermissions([]); $this->em->flush();
@@ -652,6 +831,14 @@ final class ClubEventBookingHttpTest extends WebTestCase
         $this->postWithToken('/admin/club-events/'.$eventId.'/documents', 'event_document_upload_'.$eventId, ['audience' => 'all']);
         self::assertResponseRedirects('/admin/club-events/'.$eventId, 303);
         self::assertSame(1, $this->em->getRepository(ClubEventDocument::class)->count([]));
+    }
+
+    private function submitEventCrudDelete(int $id): void
+    {
+        $crawler = $this->client->request('GET', '/admin/de/event-management');
+        $url = $crawler->filter('tr[data-id="'.$id.'"] .action-delete')->attr('formaction');
+        $token = $crawler->filter('#action-confirmation-form input[name="token"]')->attr('value');
+        $this->client->request('POST', $url, ['token' => $token]);
     }
 
     private function event(string $pricing, ?int $capacity = null): ClubEvent

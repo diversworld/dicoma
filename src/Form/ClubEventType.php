@@ -4,11 +4,13 @@ declare(strict_types=1);
 namespace App\Form;
 
 use App\Entity\ClubEvent;
+use App\Entity\Club;
 use App\Entity\Member;
 use App\Entity\Courses;
 use App\Entity\Tournament;
 use App\Entity\Sport;
 use Doctrine\ORM\EntityRepository;
+use Doctrine\ORM\QueryBuilder;
 use Symfony\Bridge\Doctrine\Form\Type\EntityType;
 use Symfony\Component\Form\AbstractType;
 use Symfony\Component\Form\Extension\Core\Type\{CheckboxType, ChoiceType, DateTimeType, DateType, IntegerType, MoneyType, TextareaType, TextType};
@@ -34,29 +36,22 @@ final class ClubEventType extends AbstractType
             ])
             ->add('division', EntityType::class, [
                 'class' => Sport::class, 'label' => 'Sparte', 'required' => false,
-                'query_builder' => static fn (EntityRepository $repository) => $repository->createQueryBuilder('s')
-                    ->where('s.club = :club')->setParameter('club', $builder->getData()->getClub())->andWhere('s.active = true')->orderBy('s.name', 'ASC'),
+                'query_builder' => static fn (EntityRepository $repository) => self::divisionQuery($repository, $builder->getData()->getClub()),
             ])
             ->add('responsible', EntityType::class, [
                 'class' => Member::class, 'label' => 'Verantwortliche Person', 'required' => false,
                 'choice_label' => 'fullName',
-                'query_builder' => static fn (EntityRepository $repository) => $repository->createQueryBuilder('m')
-                    ->where('m.club = :club')->setParameter('club', $builder->getData()->getClub())
-                    ->andWhere('m.membershipStatus = :active')->setParameter('active', 'active')
-                    ->andWhere('m.archivedAt IS NULL'),
+                'query_builder' => static fn (EntityRepository $repository) => self::responsibleQuery($repository, $builder->getData()->getClub()),
             ])
             ->add('course', EntityType::class, [
                 'class' => Courses::class, 'label' => 'Kurs dieses Ereignisses', 'required' => false,
                 'placeholder' => 'Kein Kurs',
-                'query_builder' => static fn (EntityRepository $repository) => $repository->createQueryBuilder('course')
-                    ->where('course.club = :club AND course.status NOT IN (:hidden)')
-                    ->setParameter('club', $builder->getData()->getClub())->setParameter('hidden', ['draft', 'cancelled']),
+                'query_builder' => static fn (EntityRepository $repository) => self::courseQuery($repository, $builder->getData()->getClub()),
             ])
             ->add('tournament', EntityType::class, [
                 'class' => Tournament::class, 'label' => 'Turnier dieses Ereignisses', 'required' => false,
                 'placeholder' => 'Kein Turnier',
-                'query_builder' => static fn (EntityRepository $repository) => $repository->createQueryBuilder('tournament')
-                    ->where('tournament.club = :club')->setParameter('club', $builder->getData()->getClub()),
+                'query_builder' => static fn (EntityRepository $repository) => self::tournamentQuery($repository, $builder->getData()->getClub()),
             ])
             ->add('description', TextareaType::class, [
                 'label' => 'Beschreibung'])
@@ -153,5 +148,28 @@ final class ClubEventType extends AbstractType
     public function configureOptions(OptionsResolver $resolver): void { 
         $resolver->setDefaults(['data_class' => ClubEvent::class, 'image_locked' => false]);
         $resolver->setAllowedTypes('image_locked', 'bool');
+    }
+
+    public static function divisionQuery(EntityRepository $repository, Club $club): QueryBuilder
+    {
+        return $repository->createQueryBuilder('s')->where('s.club = :club AND s.active = true')
+            ->setParameter('club', $club)->orderBy('s.name', 'ASC');
+    }
+
+    public static function responsibleQuery(EntityRepository $repository, Club $club): QueryBuilder
+    {
+        return $repository->createQueryBuilder('m')->where('m.club = :club AND m.membershipStatus = :active AND m.archivedAt IS NULL')
+            ->setParameter('club', $club)->setParameter('active', 'active');
+    }
+
+    public static function courseQuery(EntityRepository $repository, Club $club): QueryBuilder
+    {
+        return $repository->createQueryBuilder('course')->where('course.club = :club AND course.status NOT IN (:hidden)')
+            ->setParameter('club', $club)->setParameter('hidden', ['draft', 'cancelled']);
+    }
+
+    public static function tournamentQuery(EntityRepository $repository, Club $club): QueryBuilder
+    {
+        return $repository->createQueryBuilder('tournament')->where('tournament.club = :club')->setParameter('club', $club);
     }
 }

@@ -508,6 +508,8 @@ class DashboardController extends AbstractDashboardController
             $club = $this->editorialClub($website, PermissionAction::DELETE);
             $publication = $this->em->getRepository(WebsitePublication::class)->findOneBy(['id' => $entityId, 'club' => $club]);
             if ($publication === null) { throw $this->createNotFoundException(); }
+            $crudKind = $request->attributes->get('website_publication_crud_kind');
+            if ($crudKind !== null && $publication->getKind() !== $crudKind) { throw $this->createNotFoundException(); }
             if (!$this->isCsrfTokenValid('website_publication_delete_'.$entityId, $request->request->getString('_token'))) {
                 throw $this->createAccessDeniedException('Ungültiger CSRF-Token.');
             }
@@ -1007,8 +1009,8 @@ class DashboardController extends AbstractDashboardController
             || $this->websiteConfigurationAccess->canManagePortal(PermissionAction::EDIT);
         $websiteSettings = $this->websiteConfigurationAccess->canView();
         $eventRoute = $canWebsite
-            ? 'admin_club_events'
-            : ($canWebsiteCreate ? 'admin_club_event_new' : null);
+            ? 'admin_event_management_index'
+            : ($canWebsiteCreate ? 'admin_event_management_new' : null);
         if (!$this->isGranted('ROLE_ADMIN')) {
             return [
                 MenuItem::linkToDashboard('Arbeitsübersicht', 'fa fa-table-columns'),
@@ -1042,7 +1044,7 @@ class DashboardController extends AbstractDashboardController
                 ] : []),
                 ...($canLegalPages ? [
                     MenuItem::linkTo(WebsiteLegalPageCrudController::class, 'Rechtsseiten', 'fa fa-scale-balanced'),
-                    ...($eventRoute !== null ? [MenuItem::linkToRoute('Veranstaltungen & Buchungen', 'fa fa-calendar-check', $eventRoute)] : []),
+                    ...($eventRoute !== null ? [MenuItem::linkTo(ClubEventCrudController::class, 'Veranstaltungen & Buchungen', 'fa fa-calendar-check')->setAction($canWebsite ? Crud::PAGE_INDEX : Crud::PAGE_NEW)] : []),
                 ] : []),
                 ...($canFrontendPublications ? [
                     MenuItem::linkTo(FrontendPublicationCrudController::class, 'Frontend-Freigaben', 'fa fa-eye'),
@@ -1059,7 +1061,7 @@ class DashboardController extends AbstractDashboardController
                 ...($canBarCash ? [MenuItem::linkToRoute('Thekenkasse', 'fa fa-mug-hot', 'bar_duty_cash')] : []),
                 ...($canFiles ? [MenuItem::linkToRoute('Dateiverwaltung', 'fa fa-folder-open', 'admin_media_index')] : []),
                 ...($canAudit ? [MenuItem::linkToRoute('Audit & Datenschutz', 'fa fa-shield-halved', 'admin_privacy')] : []),
-                ...($canSystem ? [MenuItem::linkToRoute('Vereinsfunktionen & Rollen', 'fa fa-user-shield', 'admin_club_functions')] : []),
+                ...($canSystem ? [MenuItem::linkTo(ClubFunctionCrudController::class, 'Vereinsfunktionen & Rollen', 'fa fa-user-shield')] : []),
                 ...($this->isGranted(User::ROLE_SUPER_ADMIN) ? [MenuItem::linkToRoute('Installation & Funktionsprüfung', 'fa fa-screwdriver-wrench', 'admin_installation')] : []),
                 ...($this->isGranted(User::ROLE_SUPER_ADMIN) ? [MenuItem::linkToRoute('Papierkorb', 'fa fa-trash', 'admin_recycle_bin')] : []),
                 ...($websiteSettings
@@ -1084,7 +1086,7 @@ class DashboardController extends AbstractDashboardController
             ...($editorialRoute !== null ? [
                 MenuItem::linkTo(WebsiteArticleCrudController::class, 'Artikel & Neuigkeiten', 'fa fa-newspaper')->setAction($canWebsite ? Crud::PAGE_INDEX : Crud::PAGE_NEW),
                 MenuItem::linkTo(WebsitePageCrudController::class, 'Website-Seiten', 'fa fa-file-lines')->setAction($canWebsite ? Crud::PAGE_INDEX : Crud::PAGE_NEW),
-                MenuItem::linkToRoute('Veranstaltungen & Buchungen', 'fa fa-calendar-check', 'admin_club_events'),
+                ...($eventRoute !== null ? [MenuItem::linkTo(ClubEventCrudController::class, 'Veranstaltungen & Buchungen', 'fa fa-calendar-check')->setAction($canWebsite ? Crud::PAGE_INDEX : Crud::PAGE_NEW)] : []),
             ] : []),
             ...($canLegalPages ? [
                 MenuItem::linkTo(WebsiteLegalPageCrudController::class, 'Rechtsseiten', 'fa fa-scale-balanced'),
@@ -1207,18 +1209,18 @@ class DashboardController extends AbstractDashboardController
                 ->setSubItems([
                     MenuItem::linkTo(ClubCrudController::class, 'Vereinsdaten', 'fa fa-building')
                         ->setPermission('ROLE_SUPER_ADMIN'),
-                    MenuItem::linkToRoute('Vereinsfunktionen verwalten', 'fa fa-user-shield', 'admin_club_functions')
-                        ->setPermission('ROLE_ADMIN'),
+                    ...($canSystem ? [MenuItem::linkTo(ClubFunctionCrudController::class, 'Vereinsfunktionen verwalten', 'fa fa-user-shield')
+                        ->setPermission('ROLE_ADMIN')] : []),
 
                     MenuItem::linkTo(UserCrudController::class, 'Benutzerverwaltung', 'fa fa-users-gear')
                         ->setPermission('ROLE_SUPER_ADMIN'),
                     MenuItem::linkToRoute('Mitgliedschaftsregeln', 'fa fa-address-card', 'admin_settings_membership')
                         ->setPermission('ROLE_ADMIN'),
-                    MenuItem::linkToRoute('Beitragsarten', 'fa fa-coins', 'admin_settings_contributions')
-                        ->setPermission('ROLE_ADMIN'),
+                    ...(!$canFinanceWrite ? [MenuItem::linkToRoute('Beitragsarten', 'fa fa-coins', 'admin_settings_contributions')
+                        ->setPermission('ROLE_ADMIN')] : []),
                     MenuItem::linkTo(DivisionContributionCrudController::class, 'Spartenzuschläge', 'fa fa-plus')
                         ->setPermission('ROLE_ADMIN'),
-                    MenuItem::linkToRoute('Sportkonfiguration', 'fa fa-futbol', 'admin_settings_sports_configuration')
+                    MenuItem::linkTo(SportCrudController::class, 'Sportkonfiguration', 'fa fa-futbol')
                         ->setPermission('ROLE_ADMIN'),
                     MenuItem::linkToRoute('TÜV-Benachrichtigungen', 'fa fa-bell', 'admin_settings_tuv_notifications')
                         ->setPermission('ROLE_SUPER_ADMIN'),

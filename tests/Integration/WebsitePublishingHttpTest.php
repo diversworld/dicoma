@@ -546,6 +546,7 @@ final class WebsitePublishingHttpTest extends WebTestCase
         $article = $this->publication('CRUD article', false);
         $page = $this->publication('CRUD page', false); $page->setKind('page');
         $event = $this->publication('CRUD legacy event', false); $event->setKind('event');
+        $article->setParent($page);
         $other = (new Club())->setName('Other club');
         $foreign = new WebsitePublication($other); $foreign->setTitle('Foreign CRUD article');
         $this->em->persist($other); $this->em->persist($foreign); $this->em->flush();
@@ -562,6 +563,12 @@ final class WebsitePublishingHttpTest extends WebTestCase
         self::assertSelectorTextNotContains('body', 'CRUD legacy event');
         self::assertSelectorTextNotContains('body', 'Foreign CRUD article');
         self::assertSelectorExists('a.action-edit');
+        self::assertSelectorExists('tr[data-id="'.$articleId.'"] .action-delete');
+        self::assertSelectorNotExists('form[action="/admin/de/editorial/'.$articleId.'/publication"]');
+        $this->client->request('GET', $this->publicationCrudUrl(WebsiteArticleCrudController::class, Crud::PAGE_DETAIL, $articleId));
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('body', 'CRUD article');
+        self::assertStringContainsString('version='.$article->getVersion(), $this->client->getCrawler()->filter('.action-delete')->attr('formaction'));
         $this->client->request('GET', $this->publicationCrudUrl(WebsitePageCrudController::class, Crud::PAGE_INDEX));
         self::assertResponseIsSuccessful();
         self::assertSelectorTextContains('body', 'CRUD page');
@@ -572,39 +579,43 @@ final class WebsitePublishingHttpTest extends WebTestCase
         }
         $this->client->request('GET', $this->publicationCrudUrl(WebsitePageCrudController::class, Crud::PAGE_NEW));
         self::assertResponseIsSuccessful();
-        self::assertSelectorExists('input[name="website_publication[sortOrder]"]');
-        $data = $this->formData();
-        $data['website_publication[kind]'] = 'page';
-        $data['website_publication[title]'] = 'New CRUD page';
-        $this->client->submitForm('Beitrag speichern', $data);
-        self::assertResponseRedirects($this->publicationCrudUrl(WebsitePageCrudController::class, Crud::PAGE_INDEX), 303);
+        self::assertSelectorExists('input[name="WebsitePublication[sortOrder]"]');
+        self::assertSelectorExists('form.ea-new-form');
+        $form = $this->client->getCrawler()->filter('button.action-saveAndReturn')->form();
+        $this->client->submit($form, [
+            'WebsitePublication[title]' => 'New CRUD page',
+            'WebsitePublication[summary]' => 'A public summary',
+            'WebsitePublication[body]' => 'Public article text',
+            'WebsitePublication[publishAt]' => '2026-01-01T12:00',
+        ]);
+        self::assertResponseRedirects();
         $created = $this->em->getRepository(WebsitePublication::class)->findOneBy(['title' => 'New CRUD page']);
         self::assertSame('page', $created->getKind());
         self::assertFalse($created->isPublished());
         self::assertCount(1, $created->getHistory());
         $this->client->request('GET', $this->publicationCrudUrl(WebsiteArticleCrudController::class, Crud::PAGE_EDIT, $articleId));
         self::assertResponseIsSuccessful();
-        $this->client->submitForm('Beitrag speichern', ['website_publication[title]' => 'Updated CRUD article', 'website_publication[published]' => true]);
-        self::assertResponseRedirects($this->publicationCrudUrl(WebsiteArticleCrudController::class, Crud::PAGE_INDEX), 303);
+        self::assertSelectorExists('form.ea-edit-form');
+        $form = $this->client->getCrawler()->filter('button.action-saveAndReturn')->form();
+        $this->client->submit($form, ['WebsitePublication[title]' => 'Updated CRUD article', 'WebsitePublication[published]' => true]);
+        self::assertResponseRedirects();
         $this->client->request('GET', '/news/'.$articleId);
         self::assertResponseIsSuccessful();
         self::assertSelectorTextContains('h1', 'Updated CRUD article');
         self::assertCount(1, $this->em->find(WebsitePublication::class, $articleId)->getHistory());
         $this->client->request('GET', $this->publicationCrudUrl(WebsitePageCrudController::class, Crud::PAGE_EDIT, $pageId));
-        $form = $this->client->getCrawler()->selectButton('Beitrag speichern')->form();
+        $form = $this->client->getCrawler()->filter('button.action-saveAndReturn')->form();
         $this->em->getConnection()->executeStatement('UPDATE website_publication SET version = version + 1 WHERE id = ?', [$pageId]);
         $this->em->clear();
-        $this->client->submit($form, ['website_publication[title]' => 'Stale update']);
+        $this->client->submit($form, ['WebsitePublication[title]' => 'Stale update']);
         self::assertResponseStatusCodeSame(409);
         $this->em->clear();
         self::assertSame('CRUD page', $this->em->find(WebsitePublication::class, $pageId)->getTitle());
         $this->client->request('GET', $this->publicationCrudUrl(WebsiteArticleCrudController::class, Crud::PAGE_NEW));
-        $form = $this->client->getCrawler()->selectButton('Beitrag speichern')->form();
-        $this->client->submit($form, ['website_publication[kind]' => 'page']);
-        self::assertResponseStatusCodeSame(400);
-        $this->client->request('GET', $this->publicationCrudUrl(WebsiteArticleCrudController::class, Crud::PAGE_NEW));
-        $this->client->submitForm('Beitrag speichern', $this->formData() + ['website_publication[_token]' => 'bad']);
-        self::assertResponseStatusCodeSame(422);
+        self::assertSelectorNotExists('input[name="WebsitePublication[kind]"]');
+        $form = $this->client->getCrawler()->filter('button.action-saveAndReturn')->form();
+        $this->client->submit($form, ['WebsitePublication[_token]' => 'bad']);
+        self::assertSelectorTextContains('body', 'CSRF');
     }
 
     public function testFunctionModelWebsitePublicationCrudEnforcesActionsAndVersions(): void
@@ -628,24 +639,104 @@ final class WebsitePublishingHttpTest extends WebTestCase
         $function->setModulePermissions(['website:read', 'website:edit', 'website:delete']); $this->em->flush();
         $crawler = $this->client->request('GET', $index);
         self::assertSelectorExists('a.action-edit');
-        $toggle = $crawler->filter('form[action="/admin/de/editorial/'.$id.'/publication"]')->form();
-        $this->client->submit($toggle);
-        self::assertResponseRedirects($index, 303);
+        $this->client->request('GET', $edit);
+        $form = $this->client->getCrawler()->filter('button.action-saveAndReturn')->form();
+        $this->client->submit($form, ['WebsitePublication[published]' => true]);
+        self::assertResponseRedirects();
         self::assertTrue($this->em->find(WebsitePublication::class, $id)->isPublished());
         $crawler = $this->client->request('GET', $index);
-        $delete = $crawler->filter('form[action="/admin/de/editorial/'.$id.'/delete"]')->form();
+        [$deleteUrl, $token] = $this->crudDeleteRequest($crawler, $id);
         $this->client->request('POST', '/admin/de/editorial/'.$id.'/delete', ['_token' => 'bad', 'version' => 1]);
         self::assertResponseStatusCodeSame(403);
         $this->em->getConnection()->executeStatement('UPDATE website_publication SET version = version + 1 WHERE id = ?', [$id]);
         $this->em->clear();
-        $this->client->submit($delete);
+        $this->client->request('POST', $deleteUrl, ['token' => $token]);
         self::assertResponseRedirects($index, 303);
         self::assertNotNull($this->em->find(WebsitePublication::class, $id));
         $crawler = $this->client->request('GET', $index);
-        $delete = $crawler->filter('form[action="/admin/de/editorial/'.$id.'/delete"]')->form();
-        $this->client->submit($delete);
+        [$deleteUrl, $token] = $this->crudDeleteRequest($crawler, $id);
+        $this->client->request('POST', $deleteUrl, ['token' => $token]);
         self::assertResponseRedirects($index, 303);
         self::assertNull($this->em->find(WebsitePublication::class, $id));
+    }
+
+    public function testFunctionModelWebsiteCrudRechecksPermissionsAndProtectsUnreadableImages(): void
+    {
+        $image = new MediaFile($this->club, str_repeat('a', 40).'.png', 'confidential.png', 'image/png', 1, 'Secret image description');
+        $article = $this->publication('Protected image', false);
+        $article->setImage($image);
+        $function = new ClubFunction($this->club, 'Website create and edit');
+        $function->setModulePermissions(['website:create', 'website:edit']);
+        $this->em->persist($image); $this->em->persist($function);
+        $this->em->persist(new ClubFunctionAssignment($function, $this->member));
+        $this->em->flush();
+        $id = $article->getId(); $imageId = $image->getId(); $functionId = $function->getId();
+        $this->client->loginUser($this->member);
+        $new = $this->publicationCrudUrl(WebsiteArticleCrudController::class, Crud::PAGE_NEW);
+        $edit = $this->publicationCrudUrl(WebsiteArticleCrudController::class, Crud::PAGE_EDIT, $id);
+        $this->client->request('GET', $new);
+        self::assertResponseIsSuccessful();
+        $form = $this->client->getCrawler()->filter('button.action-saveAndReturn')->form();
+        $this->em->find(ClubFunction::class, $functionId)->setModulePermissions(['website:edit']);
+        $this->em->flush();
+        $this->client->submit($form, [
+            'WebsitePublication[title]' => 'Revoked create',
+            'WebsitePublication[summary]' => 'Summary',
+            'WebsitePublication[body]' => 'Body',
+        ]);
+        self::assertResponseStatusCodeSame(403);
+        self::assertNull($this->em->getRepository(WebsitePublication::class)->findOneBy(['title' => 'Revoked create']));
+
+        $this->client->request('GET', $edit);
+        self::assertResponseIsSuccessful();
+        self::assertSelectorExists('select[name="WebsitePublication[image]"][disabled]');
+        self::assertSelectorTextNotContains('body', 'Secret image description');
+        $form = $this->client->getCrawler()->filter('button.action-saveAndReturn')->form();
+        $this->client->submit($form, ['WebsitePublication[title]' => 'Edited without file access']);
+        self::assertResponseRedirects('/portal', 303);
+        self::assertSame($imageId, $this->em->find(WebsitePublication::class, $id)->getImage()?->getId());
+
+        $this->client->request('GET', $edit);
+        $form = $this->client->getCrawler()->filter('button.action-saveAndReturn')->form();
+        $this->em->find(ClubFunction::class, $functionId)->setModulePermissions([]);
+        $this->em->flush();
+        $this->client->submit($form, ['WebsitePublication[title]' => 'Revoked edit']);
+        self::assertResponseStatusCodeSame(403);
+        self::assertSame('Edited without file access', $this->em->find(WebsitePublication::class, $id)->getTitle());
+    }
+
+    public function testWebsiteCrudDeleteRejectsWrongTypeAndInvalidCsrf(): void
+    {
+        $article = $this->publication('Protected delete', false);
+        $id = $article->getId();
+        $this->client->loginUser($this->press);
+        $crawler = $this->client->request('GET', $this->publicationCrudUrl(WebsiteArticleCrudController::class, Crud::PAGE_INDEX));
+        [$url] = $this->crudDeleteRequest($crawler, $id);
+        $this->client->request('POST', $url, ['token' => 'invalid']);
+        self::assertResponseStatusCodeSame(403);
+        $this->client->request('GET', $url);
+        self::assertResponseStatusCodeSame(405);
+        $this->client->request('POST', $this->publicationCrudUrl(WebsitePageCrudController::class, 'delete', $id), ['token' => 'invalid']);
+        self::assertResponseStatusCodeSame(404);
+        self::assertNotNull($this->em->find(WebsitePublication::class, $id));
+    }
+
+    public function testWebsitePageCrudRefreshesPublicNavigationAfterEditing(): void
+    {
+        $page = $this->publication('Old navigation label', true);
+        $page->setKind('page'); $this->em->flush();
+        $id = $page->getId();
+        $this->client->request('GET', '/');
+        self::assertSelectorTextContains('#frontendNavbar', 'Old navigation label');
+        $this->client->loginUser($this->press);
+        $this->client->request('GET', $this->publicationCrudUrl(WebsitePageCrudController::class, Crud::PAGE_EDIT, $id));
+        $form = $this->client->getCrawler()->filter('button.action-saveAndReturn')->form();
+        $this->client->submit($form, ['WebsitePublication[title]' => 'New navigation label']);
+        self::assertResponseRedirects();
+        $this->client->getCookieJar()->clear();
+        $this->client->request('GET', '/');
+        self::assertSelectorTextContains('#frontendNavbar', 'New navigation label');
+        self::assertSelectorTextNotContains('#frontendNavbar', 'Old navigation label');
     }
 
     public function testLegacyEditorialDeletionBlocksDependenciesAndRemovesStandaloneContent(): void
@@ -663,20 +754,22 @@ final class WebsitePublishingHttpTest extends WebTestCase
         self::assertSelectorTextContains('#frontendNavbar', 'Parent for deletion');
         $index = $this->publicationCrudUrl(WebsitePageCrudController::class, Crud::PAGE_INDEX);
         $crawler = $this->client->request('GET', $index);
-        $delete = $crawler->filter('form[action="/admin/de/editorial/'.$pageId.'/delete"]')->form();
-        $this->client->submit($delete);
+        [$deleteUrl, $token] = $this->crudDeleteRequest($crawler, $pageId);
+        $this->client->request('POST', $deleteUrl, ['token' => $token]);
         self::assertResponseRedirects($index, 303);
         $this->client->followRedirect();
         self::assertSelectorTextContains('body', 'Löschen nicht möglich');
         self::assertNotNull($this->em->find(WebsitePublication::class, $pageId));
         $this->em->find(WebsitePublication::class, $articleId)->setParent(null); $this->em->flush();
         $crawler = $this->client->request('GET', $index);
-        $this->client->submit($crawler->filter('form[action="/admin/de/editorial/'.$pageId.'/delete"]')->form());
+        [$deleteUrl, $token] = $this->crudDeleteRequest($crawler, $pageId);
+        $this->client->request('POST', $deleteUrl, ['token' => $token]);
         self::assertResponseRedirects($index, 303);
         self::assertNotNull($this->em->find(WebsitePublication::class, $pageId));
         $this->em->find(WebsiteDisplaySettings::class, $this->club->getId())->setClubPage(null); $this->em->flush();
         $crawler = $this->client->request('GET', $index);
-        $this->client->submit($crawler->filter('form[action="/admin/de/editorial/'.$pageId.'/delete"]')->form());
+        [$deleteUrl, $token] = $this->crudDeleteRequest($crawler, $pageId);
+        $this->client->request('POST', $deleteUrl, ['token' => $token]);
         self::assertResponseRedirects($index, 303);
         $this->client->followRedirect();
         self::assertSelectorTextContains('body', 'Beitrag gelöscht.');
@@ -684,7 +777,8 @@ final class WebsitePublishingHttpTest extends WebTestCase
         $this->client->request('GET', '/');
         self::assertSelectorTextNotContains('#frontendNavbar', 'Parent for deletion');
         $crawler = $this->client->request('GET', $this->publicationCrudUrl(WebsiteArticleCrudController::class, Crud::PAGE_INDEX));
-        $this->client->submit($crawler->filter('form[action="/admin/de/editorial/'.$articleId.'/delete"]')->form());
+        [$deleteUrl, $token] = $this->crudDeleteRequest($crawler, $articleId);
+        $this->client->request('POST', $deleteUrl, ['token' => $token]);
         self::assertResponseStatusCodeSame(303);
         self::assertNull($this->em->find(WebsitePublication::class, $articleId));
         $crawler = $this->client->request('GET', '/admin/club-events');
@@ -704,7 +798,8 @@ final class WebsitePublishingHttpTest extends WebTestCase
         $articleId = $article->getId(); $imageId = $image->getId();
         $this->client->loginUser($this->press);
         $crawler = $this->client->request('GET', $this->publicationCrudUrl(WebsiteArticleCrudController::class, Crud::PAGE_INDEX));
-        $this->client->submit($crawler->filter('form[action="/admin/de/editorial/'.$articleId.'/delete"]')->form());
+        [$deleteUrl, $token] = $this->crudDeleteRequest($crawler, $articleId);
+        $this->client->request('POST', $deleteUrl, ['token' => $token]);
         self::assertResponseStatusCodeSame(303);
         self::assertNull($this->em->find(WebsitePublication::class, $articleId));
         $this->client->request('GET', '/news/'.$articleId);
@@ -744,7 +839,8 @@ final class WebsitePublishingHttpTest extends WebTestCase
         $admin = $this->account('recycle-privacy-super', [User::ROLE_SUPER_ADMIN]);
         $this->client->loginUser($this->press);
         $crawler = $this->client->request('GET', $this->publicationCrudUrl(WebsiteArticleCrudController::class, Crud::PAGE_INDEX));
-        $this->client->submit($crawler->filter('form[action="/admin/de/editorial/'.$id.'/delete"]')->form());
+        [$deleteUrl, $token] = $this->crudDeleteRequest($crawler, $id);
+        $this->client->request('POST', $deleteUrl, ['token' => $token]);
         $entryId = $this->em->getRepository(\App\Entity\RecycleBinEntry::class)->findOneBy([])->getId();
         $this->client->request('POST', '/admin/recycle-bin/'.$entryId.'/delete');
         self::assertResponseStatusCodeSame(403);
@@ -772,7 +868,8 @@ final class WebsitePublishingHttpTest extends WebTestCase
         $admin = $this->account('recycle-conflict-super', [User::ROLE_SUPER_ADMIN]);
         $this->client->loginUser($this->press);
         $crawler = $this->client->request('GET', $this->publicationCrudUrl(WebsiteArticleCrudController::class, Crud::PAGE_INDEX));
-        $this->client->submit($crawler->filter('form[action="/admin/de/editorial/'.$articleId.'/delete"]')->form());
+        [$deleteUrl, $token] = $this->crudDeleteRequest($crawler, $articleId);
+        $this->client->request('POST', $deleteUrl, ['token' => $token]);
         $entry = $this->em->getRepository(\App\Entity\RecycleBinEntry::class)->findOneBy([]);
         self::assertSame(30 * 86400, $entry->getExpiresAt()->getTimestamp() - $entry->getDeletedAt()->getTimestamp());
         $entryId = $entry->getId();
@@ -811,7 +908,8 @@ final class WebsitePublishingHttpTest extends WebTestCase
         $admin = $this->account('recycle-invalid-super', [User::ROLE_SUPER_ADMIN]);
         $this->client->loginUser($this->press);
         $crawler = $this->client->request('GET', $this->publicationCrudUrl(WebsiteArticleCrudController::class, Crud::PAGE_INDEX));
-        $this->client->submit($crawler->filter('form[action="/admin/de/editorial/'.$article->getId().'/delete"]')->form());
+        [$deleteUrl, $token] = $this->crudDeleteRequest($crawler, $article->getId());
+        $this->client->request('POST', $deleteUrl, ['token' => $token]);
         $entry = $this->em->getRepository(\App\Entity\RecycleBinEntry::class)->findOneBy([]);
         $snapshot = $entry->getSnapshot();
         $snapshot['course_id'] = 999999;
@@ -1761,6 +1859,15 @@ final class WebsitePublishingHttpTest extends WebTestCase
             ->setDashboard(DashboardController::class)->setController($controller)->setAction($action)->set('_locale', 'de');
         if ($id !== null) { $generator->setEntityId($id); }
         return $generator->generateUrl();
+    }
+
+    /** @return array{string, string} */
+    private function crudDeleteRequest(\Symfony\Component\DomCrawler\Crawler $crawler, int $id): array
+    {
+        return [
+            $crawler->filter('tr[data-id="'.$id.'"] .action-delete')->attr('formaction'),
+            $crawler->filter('#action-confirmation-form input[name="token"]')->attr('value'),
+        ];
     }
 
     private function frontendUrl(string $action, ?int $id = null): string
