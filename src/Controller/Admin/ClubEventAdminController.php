@@ -312,7 +312,7 @@ final class ClubEventAdminController extends AbstractController
                     return $this->eventRedirect($event);
                 }
                 $deletedClub = $event->getClub()->getId();
-                $recycleBin->archive($event, $this->getUser()?->getUserIdentifier() ?? 'system');
+                $recycleBin->archive($event, $this->getUser()?->getUserIdentifier() ?? 'system', $this->getUser()?->getId());
                 $em->remove($event);
                 $em->flush();
                 $this->addFlash('success', 'Veranstaltung gelöscht.');

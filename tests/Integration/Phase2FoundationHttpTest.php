@@ -977,7 +977,7 @@ final class Phase2FoundationHttpTest extends WebTestCase
         self::assertResponseIsSuccessful();
         self::assertSelectorTextContains('table.datagrid', 'Own equipment');
         self::assertSelectorTextNotContains('table.datagrid', 'Foreign equipment');
-        $selection = $crawler->filter('form[name="admin_club"]')->first()->form();
+        self::assertSelectorNotExists('form[name="admin_club"]');
         foreach ([Crud::PAGE_EDIT, Crud::PAGE_DETAIL] as $action) {
             $this->client->request('GET', $this->adminUrl(EquipmentItemCrudController::class, $action, $foreignId));
             self::assertResponseStatusCodeSame(403);
@@ -1030,14 +1030,122 @@ final class Phase2FoundationHttpTest extends WebTestCase
         $this->client->request('POST', $this->adminUrl(EquipmentItemCrudController::class, 'batchDelete'), $payload);
         self::assertResponseStatusCodeSame(403);
         self::assertSame(3, (int) $this->em->getConnection()->fetchOne('SELECT COUNT(*) FROM equipment_item'));
-        $this->client->submit($selection, ['admin_club[club]' => (string) $otherClub->getId()]);
-        self::assertResponseRedirects();
-        $this->client->submit($staleForm);
-        self::assertResponseStatusCodeSame(422);
-        self::assertSelectorTextContains('body', 'CSRF-Token');
+        $this->client->request('POST', '/admin/settings/club', ['admin_club' => ['club' => (string) $otherClub->getId()]]);
+        self::assertResponseStatusCodeSame(404);
         $this->client->request('GET', $this->adminUrl(EquipmentItemCrudController::class));
-        self::assertSelectorTextContains('table.datagrid', 'Foreign equipment');
-        self::assertSelectorTextNotContains('table.datagrid', 'Updated own equipment');
+        self::assertSelectorTextContains('table.datagrid', 'Updated own equipment');
+        self::assertSelectorTextNotContains('table.datagrid', 'Foreign equipment');
+    }
+
+    public function testEquipmentBatchDeleteCanBeRestoredOnlyWhenCurrentAttributesAllowIt(): void
+    {
+        $this->em->getConnection()->executeStatement('PRAGMA foreign_keys = ON');
+        $super = $this->admin('recycle-equipment-super', 'Recycle Equipment', User::ROLE_SUPER_ADMIN);
+        $club = $super->getMember()->getClub();
+        $category = (new EquipmentCategory())->setClub($club)->setName('Equipment')->setCode('rec');
+        $first = (new EquipmentItem())->setClub($club)->setCategory($category)->setName('First item')->setInventoryNumber('REC-1');
+        $second = (new EquipmentItem())->setClub($club)->setCategory($category)->setName('Second item')->setInventoryNumber('REC-2');
+        foreach ([$category, $first, $second] as $entity) { $this->em->persist($entity); }
+        $this->em->flush();
+        $firstId = $first->getId(); $secondId = $second->getId(); $categoryId = $category->getId();
+        $this->client->loginUser($super);
+        $this->client->request('GET', $this->adminUrl(EquipmentItemCrudController::class));
+        $stack = static::getContainer()->get(\Symfony\Component\HttpFoundation\RequestStack::class);
+        $stack->push($this->client->getRequest());
+        try {
+            $token = static::getContainer()->get('security.csrf.token_manager')->getToken('ea-batch-action-batchDelete-'.EquipmentItem::class)->getValue();
+            $this->client->getRequest()->getSession()->save();
+        } finally { $stack->pop(); }
+        $this->client->request('POST', $this->adminUrl(EquipmentItemCrudController::class, 'batchDelete'), [
+            'batchActionName' => 'batchDelete', 'entityFqcn' => EquipmentItem::class, 'batchActionCsrfToken' => $token,
+            'batchActionEntityIds' => [(string) $firstId, (string) $secondId],
+        ]);
+        self::assertResponseRedirects();
+        $this->em->clear();
+        self::assertNull($this->em->find(EquipmentItem::class, $firstId));
+        self::assertNull($this->em->find(EquipmentItem::class, $secondId));
+        self::assertSame(2, $this->em->getRepository(\App\Entity\RecycleBinEntry::class)->count([]));
+        $attribute = (new EquipmentAttribute())->setCategory($this->em->find(EquipmentCategory::class, $categoryId))
+            ->setCode('required')->setLabel('Required attribute')->setRequired(true);
+        $this->em->persist($attribute); $this->em->flush();
+        $crawler = $this->client->request('GET', '/admin/recycle-bin');
+        $this->client->submit($crawler->selectButton('Wiederherstellen')->first()->form());
+        self::assertResponseRedirects('/admin/recycle-bin', 303);
+        $this->client->followRedirect();
+        self::assertSelectorTextContains('body', 'passt nicht mehr zu den aktuellen Stammdaten');
+        self::assertSame(2, $this->em->getRepository(\App\Entity\RecycleBinEntry::class)->count([]));
+        $attributeId = $attribute->getId();
+        $this->em->remove($this->em->find(EquipmentAttribute::class, $attributeId)); $this->em->flush();
+        foreach ([$firstId, $secondId] as $ignored) {
+            $crawler = $this->client->request('GET', '/admin/recycle-bin');
+            $this->client->submit($crawler->selectButton('Wiederherstellen')->first()->form());
+            self::assertResponseRedirects('/admin/recycle-bin', 303);
+        }
+        $this->em->clear();
+        self::assertNotNull($this->em->find(EquipmentItem::class, $firstId));
+        self::assertNotNull($this->em->find(EquipmentItem::class, $secondId));
+        self::assertSame(0, $this->em->getRepository(\App\Entity\RecycleBinEntry::class)->count([]));
+    }
+
+    public function testSingleEquipmentDeleteCanBeRestored(): void
+    {
+        $this->em->getConnection()->executeStatement('PRAGMA foreign_keys = ON');
+        $super = $this->admin('recycle-single-super', 'Single Equipment', User::ROLE_SUPER_ADMIN);
+        $club = $super->getMember()->getClub();
+        $category = (new EquipmentCategory())->setClub($club)->setName('Equipment')->setCode('single');
+        $item = (new EquipmentItem())->setClub($club)->setCategory($category)->setName('Single item')->setInventoryNumber('REC-SINGLE');
+        $this->em->persist($category); $this->em->persist($item); $this->em->flush();
+        $itemId = $item->getId();
+        $this->client->loginUser($super);
+        $this->client->request('GET', $this->adminUrl(EquipmentItemCrudController::class));
+        $stack = static::getContainer()->get(\Symfony\Component\HttpFoundation\RequestStack::class);
+        $stack->push($this->client->getRequest());
+        try {
+            $token = static::getContainer()->get('security.csrf.token_manager')->getToken('ea-delete')->getValue();
+            $this->client->getRequest()->getSession()->save();
+        } finally { $stack->pop(); }
+        $this->client->request('POST', $this->adminUrl(EquipmentItemCrudController::class, 'delete', $itemId), ['token' => $token]);
+        self::assertResponseRedirects();
+        $this->em->clear();
+        self::assertNull($this->em->find(EquipmentItem::class, $itemId));
+        self::assertSame(1, $this->em->getRepository(\App\Entity\RecycleBinEntry::class)->count([]));
+        $crawler = $this->client->request('GET', '/admin/recycle-bin');
+        $this->client->submit($crawler->selectButton('Wiederherstellen')->form());
+        self::assertResponseRedirects('/admin/recycle-bin', 303);
+        $this->em->clear();
+        self::assertNotNull($this->em->find(EquipmentItem::class, $itemId));
+    }
+
+    public function testEquipmentDeleteRollsBackRecycleEntryWhenLinkedRecordsBlockIt(): void
+    {
+        $this->em->getConnection()->executeStatement('PRAGMA foreign_keys = ON');
+        $super = $this->admin('recycle-blocked-super', 'Blocked Equipment', User::ROLE_SUPER_ADMIN);
+        $club = $super->getMember()->getClub();
+        $category = (new EquipmentCategory())->setClub($club)->setName('Equipment')->setCode('blocked');
+        $unlinked = (new EquipmentItem())->setClub($club)->setCategory($category)->setName('Unlinked item')->setInventoryNumber('REC-FREE');
+        $item = (new EquipmentItem())->setClub($club)->setCategory($category)->setName('Linked item')->setInventoryNumber('REC-LINK');
+        $record = new \App\Entity\EquipmentAssetRecord($item);
+        foreach ([$category, $unlinked, $item, $record] as $entity) { $this->em->persist($entity); }
+        $this->em->flush();
+        $unlinkedId = $unlinked->getId(); $itemId = $item->getId();
+        $this->client->loginUser($super);
+        $this->client->request('GET', $this->adminUrl(EquipmentItemCrudController::class));
+        $stack = static::getContainer()->get(\Symfony\Component\HttpFoundation\RequestStack::class);
+        $stack->push($this->client->getRequest());
+        try {
+            $token = static::getContainer()->get('security.csrf.token_manager')->getToken('ea-batch-action-batchDelete-'.EquipmentItem::class)->getValue();
+            $this->client->getRequest()->getSession()->save();
+        } finally { $stack->pop(); }
+        $this->client->request('POST', $this->adminUrl(EquipmentItemCrudController::class, 'batchDelete'), [
+            'batchActionName' => 'batchDelete', 'entityFqcn' => EquipmentItem::class, 'batchActionCsrfToken' => $token,
+            'batchActionEntityIds' => [(string) $unlinkedId, (string) $itemId],
+        ]);
+        self::assertResponseRedirects();
+        self::assertStringContainsString('verknüpfter Datensätze', implode(' ', $this->client->getRequest()->getSession()->getFlashBag()->peek('warning')));
+        self::assertSame(1, (int) $this->em->getConnection()->fetchOne('SELECT COUNT(*) FROM equipment_item WHERE id = ?', [$itemId]));
+        self::assertSame(0, (int) $this->em->getConnection()->fetchOne('SELECT COUNT(*) FROM equipment_item WHERE id = ?', [$unlinkedId]));
+        self::assertSame(1, (int) $this->em->getConnection()->fetchOne('SELECT COUNT(*) FROM recycle_bin_entry WHERE object_type = ? AND object_id = ?', ['equipment_item', $unlinkedId]));
+        self::assertSame(0, (int) $this->em->getConnection()->fetchOne('SELECT COUNT(*) FROM recycle_bin_entry WHERE object_type = ? AND object_id = ?', ['equipment_item', $itemId]));
     }
 
     public function testEquipmentMasterDataRespectSelectedClub(): void

@@ -532,7 +532,7 @@ class DashboardController extends AbstractDashboardController
                 $this->addFlash('danger', 'Löschen nicht möglich: Die Seite wird noch von Unterseiten, Artikeln oder den Website-Anzeigeeinstellungen verwendet.');
                 return $this->editorialRedirect($request, $publication->getKind());
             }
-            $recycleBin->archive($publication, $this->getUser()?->getUserIdentifier() ?? 'system');
+            $recycleBin->archive($publication, $this->getUser()?->getUserIdentifier() ?? 'system', $this->getUser()?->getId());
             $this->em->remove($publication);
             $this->em->flush();
             $clubId = $club->getId();
@@ -1094,7 +1094,6 @@ class DashboardController extends AbstractDashboardController
             ] : []),
 
             MenuItem::section('Tägliche Verwaltung'),
-            MenuItem::linkToRoute('Papierkorb', 'fa fa-trash', 'admin_recycle_bin')->setPermission('ROLE_SUPER_ADMIN'),
             MenuItem::linkToRoute('Dateiverwaltung', 'fa fa-folder-open', 'admin_media_index'),
             MenuItem::linkToRoute('Thekendienste und Thekenkasse', 'fa fa-mug-hot', 'admin_portal_bar_duty')
                 ->setPermission('ROLE_BAR_MANAGER'),
@@ -1233,6 +1232,7 @@ class DashboardController extends AbstractDashboardController
                     MenuItem::linkToRoute('Installation prüfen', 'fa fa-list-check', 'admin_installation')
                         ->setQueryParameter('unassigned', '1')
                         ->setPermission('ROLE_SUPER_ADMIN'),
+                    MenuItem::linkToRoute('Papierkorb', 'fa fa-trash', 'admin_recycle_bin')->setPermission('ROLE_SUPER_ADMIN'),
                 ]),
         ];
     }

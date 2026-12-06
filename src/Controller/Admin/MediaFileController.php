@@ -195,7 +195,7 @@ final class MediaFileController extends AbstractController
     }
 
     #[Route('/folders/{id}/delete', name: 'admin_media_folder_delete', requirements: ['id' => '\d+'], methods: ['POST'])]
-    public function deleteFolder(int $id, Request $request, EntityManagerInterface $em, PublicWebsite $website): Response
+    public function deleteFolder(int $id, Request $request, EntityManagerInterface $em, PublicWebsite $website, RecycleBin $recycleBin): Response
     {
         $club = $this->club($website);
         if (!$this->isCsrfTokenValid('media_folder_delete_'.$id, $request->request->getString('_token'))) {
@@ -203,7 +203,7 @@ final class MediaFileController extends AbstractController
         }
         $parent = null;
         try {
-            $em->getConnection()->transactional(function () use ($id, $request, $em, $club, &$parent): void {
+            $em->getConnection()->transactional(function () use ($id, $request, $em, $club, $recycleBin, &$parent): void {
                 $this->continuity->lockClub($club);
                 if ($this->functionModelEnabled) {
                     $clubId = $club->getId();
@@ -220,9 +220,10 @@ final class MediaFileController extends AbstractController
                     $parent = $folder;
                     return;
                 }
+                $recycleBin->archive($folder, $this->getUser()?->getUserIdentifier() ?? 'system', $this->getUser()?->getId());
                 $em->remove($folder);
                 $em->flush();
-                $this->addFlash('success', 'Ordner gelöscht.');
+                $this->addFlash('success', 'Ordner in den Papierkorb verschoben.');
             });
         } catch (ForeignKeyConstraintViolationException) {
             $this->addFlash('warning', 'Der Ordner ist nicht mehr leer und kann nicht gelöscht werden.');
@@ -337,6 +338,7 @@ final class MediaFileController extends AbstractController
         try {
             $response = $this->withClubLock($club, $em, function (Club $lockedClub) use ($id, $em, $website, $recycleBin, &$removed): Response {
                 return $em->getConnection()->transactional(function () use ($lockedClub, $id, $em, $website, $recycleBin, &$removed): Response {
+                    $this->continuity->lockClub($lockedClub);
                     $file = $this->owned($id, $em, $website);
                     $em->refresh($file, \Doctrine\DBAL\LockMode::PESSIMISTIC_WRITE);
                     $this->requirePermission($lockedClub, $file->getFolder(), FileAction::DELETE);
@@ -346,7 +348,7 @@ final class MediaFileController extends AbstractController
                         || $em->getRepository(Schedule::class)->count(['mediaImage' => $file]) > 0) {
                         $this->addFlash('warning', 'Verwendete Dateien können nicht gelöscht werden.');
                     } else {
-                        $recycleBin->archive($file, $this->getUser()?->getUserIdentifier() ?? 'system');
+                        $recycleBin->archive($file, $this->getUser()?->getUserIdentifier() ?? 'system', $this->getUser()?->getId());
                         $em->remove($file);
                         $em->flush();
                         $removed = $file;

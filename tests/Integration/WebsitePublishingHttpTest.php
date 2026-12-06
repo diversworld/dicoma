@@ -737,6 +737,33 @@ final class WebsitePublishingHttpTest extends WebTestCase
         self::assertSame(0, $this->em->getRepository(\App\Entity\RecycleBinEntry::class)->count([]));
     }
 
+    public function testRecycleBinAllowsOnlyConfirmedSuperadminPermanentDeletion(): void
+    {
+        $article = $this->publication('Privacy case', true);
+        $id = $article->getId();
+        $admin = $this->account('recycle-privacy-super', [User::ROLE_SUPER_ADMIN]);
+        $this->client->loginUser($this->press);
+        $crawler = $this->client->request('GET', $this->publicationCrudUrl(WebsiteArticleCrudController::class, Crud::PAGE_INDEX));
+        $this->client->submit($crawler->filter('form[action="/admin/de/editorial/'.$id.'/delete"]')->form());
+        $entryId = $this->em->getRepository(\App\Entity\RecycleBinEntry::class)->findOneBy([])->getId();
+        $this->client->request('POST', '/admin/recycle-bin/'.$entryId.'/delete');
+        self::assertResponseStatusCodeSame(403);
+        $this->client->loginUser($admin);
+        $crawler = $this->client->request('GET', '/admin/recycle-bin');
+        self::assertSelectorTextContains('details', 'Privacy case');
+        $form = $crawler->filter('form[action="/admin/recycle-bin/'.$entryId.'/delete"]')->form();
+        $this->client->request('POST', $form->getUri(), ['_token' => 'invalid', 'confirm' => '1']);
+        self::assertResponseStatusCodeSame(403);
+        $this->client->request('POST', $form->getUri(), ['_token' => $form->getPhpValues()['_token']]);
+        self::assertResponseRedirects('/admin/recycle-bin', 303);
+        self::assertSame(1, $this->em->getRepository(\App\Entity\RecycleBinEntry::class)->count([]));
+        $this->client->submit($form, ['confirm' => '1']);
+        self::assertResponseRedirects('/admin/recycle-bin', 303);
+        $this->em->clear();
+        self::assertSame(0, $this->em->getRepository(\App\Entity\RecycleBinEntry::class)->count([]));
+        self::assertNull($this->em->find(WebsitePublication::class, $id));
+    }
+
     public function testRecycleBinRejectsConflictsAndExpiresAfterThirtyDays(): void
     {
         $article = $this->publication('Conflicting article', true);

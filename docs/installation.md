@@ -107,10 +107,13 @@ bei abweichendem Bestand ab; MySQL/MariaDB-DDL ist nicht transaktional. Vor eine
 erneuten Versuch muss der konkrete Bestand geprüft werden. Die Migration liest
 nur die benötigten Tabellen, um keinen vollständigen Doctrine-Schemavergleich
 auszulösen: Ein solcher Vergleich kann ältere JSON-kommentierte Textspalten
-auf MySQL 5.7 fälschlich ändern wollen. Der allgemeine Schemaabgleich
-meldet weiterhin die im Mapping vorhandenen, in der Migrationskette aber fehlenden
-`tank.baz_number` und `tank.manufacturer`: Pflichtstatus und Umgang mit etwaigen
-Bestandswerten sind fachlich zu klären, bevor diese Spalten migriert werden.
+auf MySQL 5.7 fälschlich ändern wollen. Die Migration `Version20261205170000`
+ergänzt `tank.baz_number` und `tank.manufacturer` optional mit 50 bzw. 255
+Zeichen. Bereits vorhandene kompatible Spalten und Werte bleiben erhalten;
+ältere Spalten mit 20 bzw. 120 Zeichen werden erweitert. Abweichende Definitionen
+führen weiterhin zu einem Abbruch. Zusätzliche historische Tankspalten können
+den allgemeinen Schemaabgleich weiterhin als Differenz erscheinen lassen und
+dürfen nicht ungeprüft entfernt werden.
 
 Nach dem Backup werden Release-Dateien bereitgestellt, Produktionsabhängigkeiten
 installiert, Doctrine-Migrationen sowie der Installationskatalog ausgeführt und der

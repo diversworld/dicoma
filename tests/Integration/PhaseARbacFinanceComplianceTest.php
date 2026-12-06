@@ -266,18 +266,27 @@ final class PhaseARbacFinanceComplianceTest extends KernelTestCase
         $eligible = (new Member())->setClub($this->club)->setPerson($eligiblePerson);
         $eligible->setMembershipStatus(\App\Enum\MembershipStatus::FORMER);
         $eligible->setArchivedAt(new \DateTimeImmutable('-4 years'));
+        $eligibleUser = (new User())->setUser('eligible-user')->setEmail('eligible@example.invalid')->setPassword('unused')->setMember($eligible);
+        $this->em->persist($eligibleUser);
+        $this->em->flush();
+        $entry = new \App\Entity\RecycleBinEntry($this->club, null, 'publication', 123, 'Synthetic', 'previous-user-name', [], null, $eligibleUser->getId());
+        $otherEntry = new \App\Entity\RecycleBinEntry($this->club, null, 'publication', 124, 'Other', 'other-user', []);
         $recentCharge = new MembershipCharge($blocked, 'retention:recent', 'Jüngerer Vorgang', 1000, new \DateTimeImmutable('-1 day'));
-        foreach ([$blockedPerson, $blocked, $eligiblePerson, $eligible, $recentCharge] as $entity) {
+        foreach ([$blockedPerson, $blocked, $eligiblePerson, $eligible, $eligibleUser, $entry, $otherEntry, $recentCharge] as $entity) {
             $this->em->persist($entity);
         }
         $this->em->flush();
 
+        self::assertSame(0, $tester->execute(['--limit' => '1']));
+        self::assertSame('previous-user-name', $this->em->getConnection()->fetchOne('SELECT deleted_by FROM recycle_bin_entry WHERE id = ?', [$entry->getId()]));
         self::assertSame(0, $tester->execute(['--apply' => true, '--limit' => '1']));
         $this->em->clear();
         $storedBlocked = $this->em->find(Member::class, $blocked->getId());
         $storedEligible = $this->em->find(Member::class, $eligible->getId());
         self::assertSame('Neu', $storedBlocked->getPerson()->getFirstname());
         self::assertSame('Anonymisiert', $storedEligible->getPerson()->getFirstname());
+        self::assertSame('anonymized-'.$eligible->getId(), $this->em->find(\App\Entity\RecycleBinEntry::class, $entry->getId())->getDeletedBy());
+        self::assertSame('other-user', $this->em->find(\App\Entity\RecycleBinEntry::class, $otherEntry->getId())->getDeletedBy());
     }
 
     public function testDunningUsesConfiguredDeadlineAndTemplate(): void

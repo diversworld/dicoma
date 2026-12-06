@@ -46,10 +46,10 @@ class Tank
     #[ORM\Column(type: 'decimal', precision: 10, scale: 2, options: ['default' => '0.00'])]
     private string $rentalFee = '0.00';
 
-    #[ORM\Column(length: 20)]
+    #[ORM\Column(length: 50, nullable: true)]
     private ?string $baz_number = null;
 
-    #[ORM\Column(length: 120)]
+    #[ORM\Column(length: 255, nullable: true)]
     private ?string $manufacturer  = null;
 
     #[ORM\Column(length: 20, options: ['default' => 'ready'])]

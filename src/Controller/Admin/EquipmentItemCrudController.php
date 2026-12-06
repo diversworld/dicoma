@@ -7,6 +7,8 @@ namespace App\Controller\Admin;
 use App\Entity\EquipmentItem;
 use App\Entity\Club;
 use App\Service\AdminClubContext;
+use App\Service\RecycleBin;
+use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityRepository;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\QueryBuilder;
@@ -16,6 +18,8 @@ use EasyCorp\Bundle\EasyAdminBundle\Dto\BatchActionDto;
 use EasyCorp\Bundle\EasyAdminBundle\Dto\EntityDto;
 use EasyCorp\Bundle\EasyAdminBundle\Dto\SearchDto;
 use EasyCorp\Bundle\EasyAdminBundle\Context\AdminContext;
+use EasyCorp\Bundle\EasyAdminBundle\Exception\EntityRemoveException;
+use EasyCorp\Bundle\EasyAdminBundle\Router\AdminUrlGeneratorInterface;
 use EasyCorp\Bundle\EasyAdminBundle\Config\Assets;
 use EasyCorp\Bundle\EasyAdminBundle\Config\Crud;
 use EasyCorp\Bundle\EasyAdminBundle\Controller\AbstractCrudController;
@@ -31,11 +35,18 @@ use EasyCorp\Bundle\EasyAdminBundle\Field\TextField;
 use Symfony\Component\Security\Http\Attribute\IsGranted;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
+use Psr\Log\LoggerInterface;
 
 #[IsGranted('ROLE_SUPER_ADMIN')]
 class EquipmentItemCrudController extends AbstractCrudController
 {
-    public function __construct(private readonly AdminClubContext $clubContext, private readonly EntityManagerInterface $em) {}
+    public function __construct(
+        private readonly AdminClubContext $clubContext,
+        private readonly EntityManagerInterface $em,
+        private readonly RecycleBin $recycleBin,
+        private readonly AdminUrlGeneratorInterface $urls,
+        private readonly LoggerInterface $logger,
+    ) {}
 
     public function createIndexQueryBuilder(SearchDto $searchDto, EntityDto $entityDto, FieldCollection $fields, FilterCollection $filters): QueryBuilder
     {
@@ -70,10 +81,26 @@ class EquipmentItemCrudController extends AbstractCrudController
         return parent::detail($context);
     }
 
+    public function delete(AdminContext $context)
+    {
+        try {
+            return parent::delete($context);
+        } catch (EntityRemoveException $exception) {
+            return $this->linkedRecordsResponse($exception);
+        }
+    }
+
     public function deleteEntity(EntityManagerInterface $entityManager, $entityInstance): void
     {
         if ($entityInstance instanceof EquipmentItem) {
             $this->assertClub($entityInstance->getClub());
+            $entityManager->getConnection()->transactional(function () use ($entityManager, $entityInstance): void {
+                $entityManager->refresh($entityInstance, LockMode::PESSIMISTIC_WRITE);
+                $this->assertClub($entityInstance->getClub());
+                $this->recycleBin->archive($entityInstance, $this->getUser()?->getUserIdentifier() ?? 'system', $this->getUser()?->getId());
+                parent::deleteEntity($entityManager, $entityInstance);
+            });
+            return;
         }
         parent::deleteEntity($entityManager, $entityInstance);
     }
@@ -92,7 +119,18 @@ class EquipmentItemCrudController extends AbstractCrudController
                 $this->assertClub($item->getClub());
             }
         }
-        return parent::batchDelete($context, $batchActionDto);
+        try {
+            return parent::batchDelete($context, $batchActionDto);
+        } catch (EntityRemoveException $exception) {
+            return $this->linkedRecordsResponse($exception);
+        }
+    }
+
+    private function linkedRecordsResponse(EntityRemoveException $exception): Response
+    {
+        $this->logger->warning('Equipment deletion blocked by linked records.', ['exception' => $exception]);
+        $this->addFlash('warning', 'Ein Gegenstand kann wegen verknüpfter Datensätze nicht gelöscht werden. Bereits gelöschte Gegenstände befinden sich im Papierkorb.');
+        return $this->redirect($this->urls->unsetAll()->setController(self::class)->setAction(Crud::PAGE_INDEX)->generateUrl());
     }
 
     /** Keep the legacy string in sync only when an explicit model was selected. */

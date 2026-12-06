@@ -64,9 +64,9 @@ final class ClubFunctionController extends AbstractController
     }
 
     #[Route('/{id}/delete', name: 'admin_function_definition_delete', requirements: ['id' => '\d+'], methods: ['POST'])]
-    public function delete(int $id, Request $request): Response
+    public function delete(int $id, Request $request, \App\Service\RecycleBin $recycleBin): Response
     {
-        return $this->inContext($request, function (Club $club, User $actor, bool $super) use ($id, $request): Response {
+        return $this->inContext($request, function (Club $club, User $actor, bool $super) use ($id, $request, $recycleBin): Response {
             $function = $this->function($id, $club);
             $this->assertManageable($function, $actor, $super);
             if (!$this->isCsrfTokenValid('club_function_delete_'.$id, $request->request->getString('_token'))) {
@@ -79,10 +79,11 @@ final class ClubFunctionController extends AbstractController
                 $this->addFlash('warning', 'Eine Funktion mit zugeordneten Inhabern kann nicht gelöscht werden.');
                 return $this->redirectToRoute('admin_function_definition_edit', ['id' => $id], Response::HTTP_SEE_OTHER);
             }
+            $recycleBin->archive($function, $actor->getUserIdentifier(), $actor->getId());
             $this->em->remove($function);
             $this->em->flush();
             $this->logger->notice('Club function deleted', ['actor_id' => $actor->getId(), 'club_id' => $club->getId(), 'function_id' => $id]);
-            $this->addFlash('success', 'Funktion gelöscht.');
+            $this->addFlash('success', 'Funktion in den Papierkorb verschoben.');
             return $this->redirectToRoute('admin_club_functions', [], Response::HTTP_SEE_OTHER);
         }, true);
     }

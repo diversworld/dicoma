@@ -159,6 +159,10 @@ SQL,
                 ->setStreet(null)->setPostalCode(null)->setCity(null);
             $member->setNotes(null);
             if ($member->getUser() !== null) {
+                $this->em->getConnection()->executeStatement(
+                    'UPDATE recycle_bin_entry SET deleted_by = ?, deleted_by_user_id = NULL WHERE deleted_by_user_id = ? OR (deleted_by_user_id IS NULL AND deleted_by = ?)',
+                    ['anonymized-'.$member->getId(), $member->getUser()->getId(), $member->getUser()->getUserIdentifier()],
+                );
                 $member->getUser()->setUser('anonymized-'.$member->getId())
                     ->setEmail('deleted-'.$member->getId().'@invalid.example');
             }

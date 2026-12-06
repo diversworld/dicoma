@@ -73,11 +73,28 @@ Neue Fehler müssen trotzdem vor Produktivsetzung bewertet und behoben werden.
   `php bin/console app:privacy:retention`
 - Täglich: `php bin/console app:recycle-bin:purge --apply`. Ohne `--apply`
   werden abgelaufene Einträge nur gezählt. Derzeit werden nur Website-Inhalte,
-  unabhängige Veranstaltungen und Mediendateien erfasst; andere Löschungen
+  unabhängige Veranstaltungen, Mediendateien, leere Medienordner und Funktionen
+  ohne Inhaber sowie Ausrüstungsgegenstände ohne abhängige Datensätze erfasst; andere Löschungen
   sowie technische und Datenschutzlöschungen sind nicht im Papierkorb.
   Einträge sind 30 Tage wiederherstellbar und werden erst durch diesen Job
   dauerhaft gelöscht. Datenbank und private Mediendateien konsistent sichern;
   Fehler bei der Bereinigung überwachen und vor erneutem Start beheben.
+  Für Cron ausdrücklich den PHP-CLI-Binary und das Projektverzeichnis verwenden,
+  nicht PHP-FPM; Version und Umgebung wie für die Anwendung wählen. Vor
+  Aktivierung Dry-Run und Exitcode prüfen. Auf mehreren Knoten den Job exklusiv
+  ausführen. Wiederhergestellte Ordner und Funktionen erhalten ihre gespeicherten
+  Ordnerberechtigungen zurück; diese anschließend fachlich prüfen. Fehlende
+  Referenzen, Konflikte oder spätere Schemaänderungen können die Wiederherstellung
+  blockieren und erfordern gegebenenfalls eine geprüfte Snapshot-Migration.
+  Bei Stapellöschung von Ausrüstung können vor einer gesperrten Position bereits
+  andere Gegenstände in den Papierkorb verschoben worden sein.
+  Für Datenschutzfälle können Superadmins gespeicherte Inhalte und Mediendateien
+  prüfen und Papierkorbeinträge vorzeitig endgültig löschen. Eine automatische
+  Zuordnung zu Betroffenen besteht nicht: Weitere Einträge, aktive Referenzen,
+  Dateikopien, Sicherungen und gegebenenfalls Aufbewahrungspflichten sind im
+  Datenschutzverfahren separat zu prüfen. Wird eine Datei durch einen weiteren
+  Papierkorbeintrag benötigt, bleibt sie nach Löschung des ersten Eintrags bestehen;
+  aktive Dateireferenzen blockieren die physische Löschung.
 
 Jobs mit Output und Exitcode überwachen. Keine Bank-, E-Mail- oder
 Verschlüsselungssecrets in Logs aufnehmen. Bei mehreren Ausführungsknoten die

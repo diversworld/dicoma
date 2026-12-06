@@ -2,15 +2,21 @@
 {% block content_title %}Papierkorb{% endblock %}
 {% block main %}
     {% for type, messages in app.flashes %}{% for message in messages %}<div class="alert alert-{{ type }}" role="status">{{ message }}</div>{% endfor %}{% endfor %}
-    <p>Hier erscheinen Website-Seiten, Artikel, Neuigkeiten, Mediendateien und Veranstaltungen ohne abhängige Buchungen oder Dokumente. Andere Löschungen werden noch nicht erfasst.</p>
+    <p>Hier erscheinen Website-Seiten, Artikel, Neuigkeiten, Mediendateien, leere Medienordner, Funktionen ohne zugeordnete Inhaber, Ausrüstungsgegenstände ohne abhängige Datensätze und Veranstaltungen ohne abhängige Buchungen oder Dokumente. Andere Löschungen werden noch nicht erfasst.</p>
     <p>Einträge können 30 Tage lang wiederhergestellt werden. Verknüpfte Bilder bleiben während dieser Zeit geschützt. Fehlende Verknüpfungen oder ein geändertes Datenbankschema können die Wiederherstellung verhindern.</p>
+    <p>{{ 'Bei der Wiederherstellung von Medienordnern und Funktionen werden auch ihre gespeicherten Ordnerberechtigungen wiederhergestellt. Bitte prüfen Sie diese anschließend.'|trans }}</p>
+    <p>{{ 'Für Datenschutzlöschungen können Einträge vor Ablauf der Frist endgültig gelöscht werden. Weitere Kopien und aktive Dateien müssen separat geprüft werden.'|trans }}</p>
     <div class="table-responsive">
         <table class="table">
             <thead><tr><th>Objekt</th><th>Verein</th><th>Gelöscht von</th><th>Gelöscht am (UTC)</th><th>Wiederherstellbar bis (UTC)</th><th>Aktion</th></tr></thead>
             <tbody>
             {% for entry in entries %}
                 <tr>
-                    <td>{{ entry.title }} ({{ entry.objectType == 'event' ? 'Veranstaltung' : (entry.objectType == 'media' ? 'Mediendatei' : 'Website-Inhalt') }})</td>
+                    <td>
+                        {{ entry.title }} ({{ entry.objectType == 'event' ? 'Veranstaltung' : (entry.objectType == 'media' ? 'Mediendatei' : (entry.objectType == 'media_folder' ? 'Medienordner' : (entry.objectType == 'club_function' ? 'Funktion' : (entry.objectType == 'equipment_item' ? 'Ausrüstung' : 'Website-Inhalt')))) }})
+                        <details><summary>{{ 'Gespeicherte Daten prüfen'|trans }}</summary><pre>{{ entry.snapshot|json_encode(constant('JSON_PRETTY_PRINT')) }}</pre></details>
+                        {% if entry.objectType == 'media' %}<a href="{{ path('admin_recycle_bin_file', {id: entry.id}) }}">{{ 'Datei zur Prüfung herunterladen'|trans }}</a>{% endif %}
+                    </td>
                     <td>{{ entry.club.name }}</td>
                     <td>{{ entry.deletedBy }}</td>
                     <td>{{ entry.deletedAt|date('d.m.Y H:i', 'UTC') }}</td>
@@ -22,6 +28,11 @@
                                 <button class="btn btn-sm btn-primary" type="submit">Wiederherstellen</button>
                             </form>
                         {% else %}Abgelaufen{% endif %}
+                        <form method="post" action="{{ path('admin_recycle_bin_delete', {id: entry.id}) }}">
+                            <input type="hidden" name="_token" value="{{ csrf_token('recycle_delete_' ~ entry.id) }}">
+                            <label><input type="checkbox" name="confirm" value="1" required> {{ 'Endgültige Löschung bestätigen'|trans }}</label>
+                            <button class="btn btn-sm btn-danger" type="submit">{{ 'Endgültig löschen'|trans }}</button>
+                        </form>
                     </td>
                 </tr>
             {% else %}

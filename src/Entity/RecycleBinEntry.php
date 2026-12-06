@@ -8,6 +8,7 @@ use Doctrine\ORM\Mapping as ORM;
 
 #[ORM\Entity]
 #[ORM\Index(name: 'idx_recycle_bin_expiry', columns: ['expires_at'])]
+#[ORM\Index(name: 'idx_recycle_bin_actor', columns: ['deleted_by_user_id'])]
 class RecycleBinEntry
 {
     #[ORM\Id, ORM\GeneratedValue, ORM\Column]
@@ -24,6 +25,8 @@ class RecycleBinEntry
     private string $title;
     #[ORM\Column(length: 180)]
     private string $deletedBy;
+    #[ORM\Column(nullable: true)]
+    private ?int $deletedByUserId;
     #[ORM\Column(type: 'datetime_immutable')]
     private \DateTimeImmutable $deletedAt;
     #[ORM\Column(type: 'datetime_immutable')]
@@ -33,7 +36,7 @@ class RecycleBinEntry
     #[ORM\Column(length: 64, nullable: true)]
     private ?string $fileHash;
 
-    public function __construct(Club $club, ?MediaFile $image, string $objectType, int $objectId, string $title, string $deletedBy, array $snapshot, ?string $fileHash = null)
+    public function __construct(Club $club, ?MediaFile $image, string $objectType, int $objectId, string $title, string $deletedBy, array $snapshot, ?string $fileHash = null, ?int $deletedByUserId = null)
     {
         $this->club = $club;
         $this->image = $image;
@@ -41,6 +44,7 @@ class RecycleBinEntry
         $this->objectId = $objectId;
         $this->title = $title;
         $this->deletedBy = $deletedBy;
+        $this->deletedByUserId = $deletedByUserId;
         $this->deletedAt = new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
         $this->expiresAt = $this->deletedAt->modify('+30 days');
         $this->snapshot = $snapshot;

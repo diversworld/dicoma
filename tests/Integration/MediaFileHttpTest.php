@@ -228,6 +228,79 @@ final class MediaFileHttpTest extends WebTestCase
         self::assertSame(0, $this->em->getRepository(\App\Entity\RecycleBinEntry::class)->count([]));
     }
 
+    public function testPermanentMediaDeletionReportsSharedAndActiveReferences(): void
+    {
+        $this->client->loginUser($this->press);
+        $content = "%PDF-1.4\n%%EOF\n";
+        $file = $this->upload('privacy.pdf', $content);
+        $name = $file->getStorageName();
+        $path = static::getContainer()->get(MediaFileStorage::class)->path($file);
+        $this->post('/admin/media/'.$file->getId().'/delete', 'media_delete_'.$file->getId());
+        $firstId = $this->em->getRepository(\App\Entity\RecycleBinEntry::class)->findOneBy([])->getId();
+        $this->client->request('GET', '/admin/recycle-bin/'.$firstId.'/file');
+        self::assertResponseStatusCodeSame(403);
+        $club = $this->em->find(Club::class, $this->club->getId());
+        $replacement = new MediaFile($club, $name, 'duplicate.pdf', 'application/pdf', strlen($content), '');
+        $this->em->persist($replacement); $this->em->flush();
+        $super = $this->account('privacy-media-super', [User::ROLE_SUPER_ADMIN], $club);
+        $this->client->loginUser($super);
+        $this->client->request('GET', '/admin/recycle-bin/'.$firstId.'/file');
+        self::assertResponseIsSuccessful();
+        self::assertStringContainsString('attachment', $this->client->getResponse()->headers->get('Content-Disposition'));
+        $crawler = $this->client->request('GET', '/admin/recycle-bin');
+        $form = $crawler->filter('form[action="/admin/recycle-bin/'.$firstId.'/delete"]')->form();
+        $this->client->submit($form, ['confirm' => '1']);
+        self::assertResponseRedirects('/admin/recycle-bin', 303);
+        $this->client->followRedirect();
+        self::assertSelectorTextContains('body', 'Endgültige Löschung fehlgeschlagen');
+        self::assertFileExists($path);
+        self::assertSame(1, $this->em->getRepository(\App\Entity\RecycleBinEntry::class)->count([]));
+        $this->client->loginUser($this->press);
+        $this->post('/admin/media/'.$replacement->getId().'/delete', 'media_delete_'.$replacement->getId());
+        $this->client->loginUser($super);
+        $crawler = $this->client->request('GET', '/admin/recycle-bin');
+        $this->client->submit($crawler->filter('form[action="/admin/recycle-bin/'.$firstId.'/delete"]')->form(), ['confirm' => '1']);
+        self::assertResponseRedirects('/admin/recycle-bin', 303);
+        $crawler = $this->client->followRedirect();
+        self::assertSelectorTextContains('body', 'Die Datei bleibt für weitere Papierkorbeinträge erhalten');
+        self::assertFileExists($path);
+        self::assertSame(1, $this->em->getRepository(\App\Entity\RecycleBinEntry::class)->count([]));
+        $this->client->submit($crawler->selectButton('Endgültig löschen')->form(), ['confirm' => '1']);
+        self::assertResponseRedirects('/admin/recycle-bin', 303);
+        self::assertFileDoesNotExist($path);
+        self::assertSame(0, $this->em->getRepository(\App\Entity\RecycleBinEntry::class)->count([]));
+    }
+
+    public function testPurgingOneMediaEntryKeepsBytesNeededByAnotherEntry(): void
+    {
+        $this->client->loginUser($this->press);
+        $content = "%PDF-1.4\n%%EOF\n";
+        $file = $this->upload('shared.pdf', $content);
+        $name = $file->getStorageName();
+        $path = static::getContainer()->get(MediaFileStorage::class)->path($file);
+        $this->post('/admin/media/'.$file->getId().'/delete', 'media_delete_'.$file->getId());
+        $firstId = $this->em->getRepository(\App\Entity\RecycleBinEntry::class)->findOneBy([])->getId();
+        $club = $this->em->find(Club::class, $this->club->getId());
+        $replacement = new MediaFile($club, $name, 'reimported.pdf', 'application/pdf', strlen($content), '');
+        $this->em->persist($replacement); $this->em->flush();
+        $replacementId = $replacement->getId();
+        $this->post('/admin/media/'.$replacementId.'/delete', 'media_delete_'.$replacementId);
+        $this->em->getConnection()->update('recycle_bin_entry', ['expires_at' => '2000-01-01 00:00:00'], ['id' => $firstId]);
+        $this->em->clear();
+        $tester = new \Symfony\Component\Console\Tester\CommandTester(static::getContainer()->get(\App\Command\RecycleBinPurgeCommand::class));
+        self::assertSame(0, $tester->execute(['--apply' => true]));
+        self::assertSame($content, file_get_contents($path));
+        self::assertSame(1, $this->em->getRepository(\App\Entity\RecycleBinEntry::class)->count([]));
+        $super = $this->account('shared-media-super', [User::ROLE_SUPER_ADMIN], $this->em->find(Club::class, $this->club->getId()));
+        $this->client->loginUser($super);
+        $crawler = $this->client->request('GET', '/admin/recycle-bin');
+        $this->client->submit($crawler->selectButton('Wiederherstellen')->form());
+        self::assertResponseRedirects('/admin/recycle-bin', 303);
+        $this->em->clear();
+        self::assertNotNull($this->em->find(MediaFile::class, $replacementId));
+        self::assertSame($content, file_get_contents($path));
+    }
+
     public function testFunctionFolderPermissionsRestrictListsAndDirectFileRequests(): void
     {
         $function = new ClubFunction($this->club, 'Ablage lesen');
@@ -722,6 +795,119 @@ final class MediaFileHttpTest extends WebTestCase
         self::assertResponseRedirects('/admin/media?folder='.$targetId, 303);
         self::assertNull($this->em->find(MediaFolder::class, $parentId));
         self::assertNotNull($this->em->find(MediaFile::class, $fileId));
+    }
+
+    public function testRecycleBinRestoresFolderPermissionsAndRejectsNameConflicts(): void
+    {
+        $this->em->getConnection()->executeStatement('PRAGMA foreign_keys = ON');
+        $folder = new MediaFolder($this->club, 'Recoverable folder');
+        $function = new ClubFunction($this->club, 'Folder function');
+        $permission = new MediaFolderPermission($function, $folder);
+        $permission->setPermission(FileAction::READ, true);
+        $permission->setPermission(FileAction::DELETE, false);
+        foreach ([$folder, $function, $permission] as $entity) { $this->em->persist($entity); }
+        $this->em->flush();
+        $folderId = $folder->getId(); $functionId = $function->getId(); $permissionId = $permission->getId();
+        $super = $this->account('folder-super', [User::ROLE_SUPER_ADMIN]);
+        $this->client->loginUser($this->admin);
+        $crawler = $this->client->request('GET', '/admin/media?folder='.$folderId);
+        $this->client->submit($crawler->filter('form[action="/admin/media/folders/'.$folderId.'/delete"]')->form());
+        self::assertResponseRedirects('/admin/media', 303);
+        $this->em->clear();
+        self::assertNull($this->em->find(MediaFolder::class, $folderId));
+        self::assertNull($this->em->find(MediaFolderPermission::class, $permissionId));
+        $replacement = new MediaFolder($this->em->find(Club::class, $this->club->getId()), 'Recoverable folder');
+        $this->em->persist($replacement); $this->em->flush();
+        $replacementId = $replacement->getId();
+        $this->client->loginUser($super);
+        $crawler = $this->client->request('GET', '/admin/recycle-bin');
+        $this->client->submit($crawler->selectButton('Wiederherstellen')->form());
+        self::assertResponseRedirects('/admin/recycle-bin', 303);
+        $this->client->followRedirect();
+        self::assertSelectorTextContains('body', 'Ordner mit diesem Namen existiert');
+        self::assertSame(1, $this->em->getRepository(\App\Entity\RecycleBinEntry::class)->count([]));
+        $this->em->remove($this->em->find(MediaFolder::class, $replacementId)); $this->em->flush();
+        $this->client->submit($this->client->getCrawler()->selectButton('Wiederherstellen')->form());
+        self::assertResponseRedirects('/admin/recycle-bin', 303);
+        $this->em->clear();
+        self::assertNotNull($this->em->find(MediaFolder::class, $folderId));
+        $restored = $this->em->find(MediaFolderPermission::class, $permissionId);
+        self::assertNotNull($restored);
+        self::assertSame($functionId, $restored->getClubFunction()->getId());
+        self::assertTrue($restored->permission(FileAction::READ));
+        self::assertFalse($restored->permission(FileAction::DELETE));
+    }
+
+    public function testRecycleBinDoesNotRestorePermissionsForChangedFunctions(): void
+    {
+        $this->em->getConnection()->executeStatement('PRAGMA foreign_keys = ON');
+        $folder = new MediaFolder($this->club, 'Protected folder');
+        $function = new ClubFunction($this->club, 'Changed function');
+        $permission = new MediaFolderPermission($function, $folder);
+        $permission->setPermission(FileAction::READ, true);
+        foreach ([$folder, $function, $permission] as $entity) { $this->em->persist($entity); }
+        $this->em->flush();
+        $folderId = $folder->getId(); $functionId = $function->getId();
+        $super = $this->account('changed-folder-super', [User::ROLE_SUPER_ADMIN]);
+        $this->client->loginUser($this->admin);
+        $crawler = $this->client->request('GET', '/admin/media?folder='.$folderId);
+        $this->client->submit($crawler->filter('form[action="/admin/media/folders/'.$folderId.'/delete"]')->form());
+        $this->em->clear();
+        $this->em->find(ClubFunction::class, $functionId)->rename('Modified function');
+        $this->em->flush();
+        $this->client->loginUser($super);
+        $crawler = $this->client->request('GET', '/admin/recycle-bin');
+        $this->client->submit($crawler->selectButton('Wiederherstellen')->form());
+        self::assertResponseRedirects('/admin/recycle-bin', 303);
+        $this->client->followRedirect();
+        self::assertSelectorTextContains('body', 'Funktion fehlt oder wurde geändert');
+        $this->em->clear();
+        self::assertNull($this->em->find(MediaFolder::class, $folderId));
+        self::assertSame(1, $this->em->getRepository(\App\Entity\RecycleBinEntry::class)->count([]));
+    }
+
+    public function testRecycleBinRestoresFunctionAndItsFolderPermissionsSafely(): void
+    {
+        $this->em->getConnection()->executeStatement('PRAGMA foreign_keys = ON');
+        $folder = new MediaFolder($this->club, 'Function folder');
+        $function = new ClubFunction($this->club, 'Recoverable function');
+        $function->setModulePermissions(['files:read']);
+        $permission = new MediaFolderPermission($function, $folder);
+        $permission->setPermission(FileAction::READ, true);
+        $assignment = new ClubFunctionAssignment($function, $this->member);
+        foreach ([$folder, $function, $permission, $assignment] as $entity) { $this->em->persist($entity); }
+        $this->em->flush();
+        $folderId = $folder->getId(); $functionId = $function->getId();
+        $permissionId = $permission->getId(); $assignmentId = $assignment->getId();
+        $super = $this->account('function-recycle-super', [User::ROLE_SUPER_ADMIN]);
+        $this->client->loginUser($super);
+        $token = $this->token('club_function_delete_'.$functionId);
+        $this->client->request('POST', '/admin/club-functions/'.$functionId.'/delete', ['_token' => $token, 'version' => '1']);
+        self::assertResponseRedirects('/admin/club-functions/'.$functionId.'/edit', 303);
+        self::assertNotNull($this->em->find(ClubFunction::class, $functionId));
+        self::assertSame(0, $this->em->getRepository(\App\Entity\RecycleBinEntry::class)->count([]));
+        $this->em->remove($this->em->find(ClubFunctionAssignment::class, $assignmentId)); $this->em->flush();
+        $this->client->request('POST', '/admin/club-functions/'.$functionId.'/delete', ['_token' => $token, 'version' => '1']);
+        self::assertResponseRedirects('/admin/club-functions', 303);
+        $this->em->clear();
+        self::assertNull($this->em->find(ClubFunction::class, $functionId));
+        self::assertNull($this->em->find(MediaFolderPermission::class, $permissionId));
+        $this->em->find(MediaFolder::class, $folderId)->rename('Changed folder'); $this->em->flush();
+        $crawler = $this->client->request('GET', '/admin/recycle-bin');
+        $this->client->submit($crawler->selectButton('Wiederherstellen')->form());
+        self::assertResponseRedirects('/admin/recycle-bin', 303);
+        $this->client->followRedirect();
+        self::assertSelectorTextContains('body', 'Ordner fehlt oder wurde geändert');
+        self::assertSame(1, $this->em->getRepository(\App\Entity\RecycleBinEntry::class)->count([]));
+        $this->em->find(MediaFolder::class, $folderId)->rename('Function folder'); $this->em->flush();
+        $this->client->submit($this->client->getCrawler()->selectButton('Wiederherstellen')->form());
+        self::assertResponseRedirects('/admin/recycle-bin', 303);
+        $this->em->clear();
+        $restored = $this->em->find(ClubFunction::class, $functionId);
+        self::assertNotNull($restored);
+        self::assertSame(['files:read'], $restored->getModulePermissions());
+        self::assertTrue($this->em->find(MediaFolderPermission::class, $permissionId)->permission(FileAction::READ));
+        self::assertSame(0, $this->em->getRepository(ClubFunctionAssignment::class)->count(['clubFunction' => $restored]));
     }
 
     public function testSuperAdminMediaRemainsInConfiguredClub(): void

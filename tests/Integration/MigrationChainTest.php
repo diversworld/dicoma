@@ -80,6 +80,12 @@ final class MigrationChainTest extends TestCase
         foreach ($migration->getSql() as $query) {
             $this->connection->executeStatement($query->getStatement(), $query->getParameters(), $query->getTypes());
         }
+        require_once dirname(__DIR__, 2).'/migrations/Version20261205163000.php';
+        $actorMigration = new \DoctrineMigrations\Version20261205163000($this->connection, new \Psr\Log\NullLogger());
+        $actorMigration->up(new Schema());
+        foreach ($actorMigration->getSql() as $query) {
+            $this->connection->executeStatement($query->getStatement(), $query->getParameters(), $query->getTypes());
+        }
         $config = ORMSetup::createAttributeMetadataConfiguration([dirname(__DIR__, 2).'/src/Entity'], true);
         $config->setNamingStrategy(new UnderscoreNamingStrategy(CASE_LOWER, true));
         $validator = new SchemaValidator(EntityManager::create($this->connection, $config));
@@ -99,6 +105,131 @@ final class MigrationChainTest extends TestCase
             self::fail('A recycled publication must protect its image.');
         } catch (\Doctrine\DBAL\Exception\ForeignKeyConstraintViolationException) {
             self::assertSame(1, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM media_file'));
+        }
+    }
+
+    public function testTankMetadataMigrationPreservesRecordsAndExistingColumns(): void
+    {
+        $this->connection->executeStatement('CREATE TABLE tank (id INT NOT NULL PRIMARY KEY, manufacturer VARCHAR(255) DEFAULT NULL) ENGINE = InnoDB');
+        $this->connection->insert('tank', ['id' => 1, 'manufacturer' => 'Existing manufacturer']);
+        require_once dirname(__DIR__, 2).'/migrations/Version20261205170000.php';
+        $migration = new \DoctrineMigrations\Version20261205170000($this->connection, new \Psr\Log\NullLogger());
+        $migration->up(new Schema());
+        foreach ($migration->getSql() as $query) {
+            $this->connection->executeStatement($query->getStatement(), $query->getParameters(), $query->getTypes());
+        }
+        self::assertSame(['id' => 1, 'manufacturer' => 'Existing manufacturer', 'baz_number' => null],
+            $this->connection->fetchAssociative('SELECT id, manufacturer, baz_number FROM tank WHERE id = 1'));
+        $again = new \DoctrineMigrations\Version20261205170000($this->connection, new \Psr\Log\NullLogger());
+        $again->up(new Schema());
+        self::assertSame([], $again->getSql());
+    }
+
+    public function testTankMetadataMigrationPreservesExistingWideColumns(): void
+    {
+        $this->connection->executeStatement('CREATE TABLE tank (id INT NOT NULL PRIMARY KEY, baz_number VARCHAR(50) DEFAULT NULL, manufacturer VARCHAR(255) DEFAULT NULL) ENGINE = InnoDB');
+        $baz = str_repeat('B', 50); $manufacturer = str_repeat('M', 255);
+        $this->connection->insert('tank', ['id' => 1, 'baz_number' => $baz, 'manufacturer' => $manufacturer]);
+        require_once dirname(__DIR__, 2).'/migrations/Version20261205170000.php';
+        $migration = new \DoctrineMigrations\Version20261205170000($this->connection, new \Psr\Log\NullLogger());
+        $migration->up(new Schema());
+        self::assertSame([], $migration->getSql());
+        self::assertSame(['baz_number' => $baz, 'manufacturer' => $manufacturer],
+            $this->connection->fetchAssociative('SELECT baz_number, manufacturer FROM tank WHERE id = 1'));
+    }
+
+    public function testTankMetadataMigrationWidensLegacyColumnsWithoutLosingValues(): void
+    {
+        $this->connection->executeStatement("CREATE TABLE tank (id INT NOT NULL PRIMARY KEY, baz_number VARCHAR(20) COLLATE utf8mb4_bin DEFAULT 'legacy' COMMENT 'test', manufacturer VARCHAR(120) DEFAULT NULL) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci ENGINE = InnoDB");
+        $this->connection->insert('tank', ['id' => 1, 'baz_number' => 'Original', 'manufacturer' => 'Existing manufacturer']);
+        require_once dirname(__DIR__, 2).'/migrations/Version20261205170000.php';
+        $migration = new \DoctrineMigrations\Version20261205170000($this->connection, new \Psr\Log\NullLogger());
+        $migration->up(new Schema());
+        foreach ($migration->getSql() as $query) {
+            $this->connection->executeStatement($query->getStatement(), $query->getParameters(), $query->getTypes());
+        }
+        self::assertSame(['baz_number' => 'Original', 'manufacturer' => 'Existing manufacturer'],
+            $this->connection->fetchAssociative('SELECT baz_number, manufacturer FROM tank WHERE id = 1'));
+        $columns = $this->connection->createSchemaManager()->listTableColumns('tank');
+        self::assertSame(50, $columns['baz_number']->getLength());
+        self::assertSame(255, $columns['manufacturer']->getLength());
+        self::assertSame('legacy', $columns['baz_number']->getDefault());
+        self::assertSame('test', $columns['baz_number']->getComment());
+        self::assertSame('utf8mb4_bin', $columns['baz_number']->getPlatformOption('collation'));
+    }
+
+    public function testTankMetadataMigrationRejectsUnexpectedColumnsBeforeChanges(): void
+    {
+        $this->connection->executeStatement('CREATE TABLE tank (id INT NOT NULL PRIMARY KEY, manufacturer VARCHAR(5) DEFAULT NULL) ENGINE = InnoDB');
+        require_once dirname(__DIR__, 2).'/migrations/Version20261205170000.php';
+        $migration = new \DoctrineMigrations\Version20261205170000($this->connection, new \Psr\Log\NullLogger());
+        try {
+            $migration->up(new Schema());
+            self::fail('Unexpected columns must abort the migration.');
+        } catch (AbortMigration $exception) {
+            self::assertStringContainsString('tank.manufacturer', $exception->getMessage());
+            self::assertFalse($this->connection->createSchemaManager()->introspectTable('tank')->hasColumn('baz_number'));
+            self::assertSame([], $migration->getSql());
+        }
+    }
+
+    public function testMediaRecycleAndSharedFilePurgeOnMariaDb(): void
+    {
+        $config = ORMSetup::createAttributeMetadataConfiguration([dirname(__DIR__, 2).'/src/Entity'], true);
+        $config->setNamingStrategy(new UnderscoreNamingStrategy(CASE_LOWER, true));
+        $em = EntityManager::create($this->connection, $config);
+        $tool = new \Doctrine\ORM\Tools\SchemaTool($em);
+        $tool->createSchema(array_map($em->getClassMetadata(...), [
+            \App\Entity\Club::class, \App\Entity\MediaFolder::class,
+            \App\Entity\MediaFile::class, \App\Entity\RecycleBinEntry::class,
+        ]));
+        $this->connection->executeStatement('CREATE TABLE club_event_document (id INT NOT NULL PRIMARY KEY, storage_name VARCHAR(80) NOT NULL) ENGINE = InnoDB');
+        $root = sys_get_temp_dir().'/dicoma-recycle-mariadb-'.bin2hex(random_bytes(8));
+        mkdir($root, 0700);
+        $name = str_repeat('a', 40).'.pdf';
+        $path = $root.'/files/website_media/'.$name;
+        try {
+            $club = (new \App\Entity\Club())->setName('Recycle migration test');
+            $em->persist($club); $em->flush();
+            $storage = new \App\Service\MediaFileStorage($root);
+            $logger = new \Psr\Log\NullLogger();
+            $bin = new \App\Service\RecycleBin(
+                $em, $storage, new \App\Service\ClubEventConflictService($em),
+                new \App\Service\MembershipRoleContinuity($em, $logger), $logger,
+                \Symfony\Component\Validator\Validation::createValidator(),
+            );
+            $first = new \App\Entity\MediaFile($club, $name, 'first.pdf', 'application/pdf', 4, '');
+            file_put_contents($storage->path($first), 'test');
+            $em->persist($first); $em->flush();
+            $this->connection->transactional(function () use ($bin, $em, $first): void {
+                $bin->archive($first, 'test');
+                $em->remove($first); $em->flush();
+            });
+            $firstEntry = $em->getRepository(\App\Entity\RecycleBinEntry::class)->findOneBy([]);
+            $firstId = $firstEntry->getId();
+            $second = new \App\Entity\MediaFile($club, $name, 'second.pdf', 'application/pdf', 4, '');
+            $em->persist($second); $em->flush();
+            $secondId = $second->getId();
+            $this->connection->transactional(function () use ($bin, $em, $second): void {
+                $bin->archive($second, 'test');
+                $em->remove($second); $em->flush();
+            });
+            $this->connection->update('recycle_bin_entry', ['expires_at' => '2000-01-01 00:00:00'], ['id' => $firstId]);
+            $em->clear();
+            self::assertSame(1, $bin->purgeExpired(new \DateTimeImmutable('now', new \DateTimeZone('UTC'))));
+            self::assertSame('test', file_get_contents($path));
+            $remaining = $em->getRepository(\App\Entity\RecycleBinEntry::class)->findOneBy([]);
+            self::assertNotNull($remaining);
+            $bin->restore($remaining->getId());
+            $em->clear();
+            self::assertNotNull($em->find(\App\Entity\MediaFile::class, $secondId));
+            self::assertSame('test', file_get_contents($path));
+        } finally {
+            if (is_file($path)) { unlink($path); }
+            if (is_file($root.'/files/.website-media-active')) { unlink($root.'/files/.website-media-active'); }
+            foreach ([$root.'/files/website_media', $root.'/files', $root] as $directory) {
+                if (is_dir($directory)) { rmdir($directory); }
+            }
         }
     }
 
