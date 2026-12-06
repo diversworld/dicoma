@@ -1223,7 +1223,7 @@ class DashboardController extends AbstractDashboardController
                     MenuItem::linkToRoute('TÜV-Benachrichtigungen', 'fa fa-bell', 'admin_settings_tuv_notifications')
                         ->setPermission('ROLE_SUPER_ADMIN'),
                     ...($websiteSettings
-                        ? [MenuItem::linkToUrl('Website', 'fa fa-globe', $this->generateUrl('admin_settings_website'))] : []),
+                        ? [MenuItem::linkToUrl('Websitespalten', 'fa fa-globe', $this->generateUrl('admin_settings_website'))] : []),
                     ...($this->barAccess->isManager() && $this->barAccess->selectedClubIsMembershipClub()
                         ? [MenuItem::linkToRoute('Thekendienst', 'fa fa-mug-hot', 'admin_settings_bar_services')
                             ->setPermission('ROLE_SUPER_ADMIN')] : []),

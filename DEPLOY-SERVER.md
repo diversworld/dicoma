@@ -96,6 +96,38 @@ Neue Fehler müssen trotzdem vor Produktivsetzung bewertet und behoben werden.
   Papierkorbeintrag benötigt, bleibt sie nach Löschung des ersten Eintrags bestehen;
   aktive Dateireferenzen blockieren die physische Löschung.
 
+  Der echte Lauf verwendet den Symfony-Lock und protokolliert seinen Status in
+  der Datenbank. `php bin/console app:recycle-bin:purge --check` liefert bei
+  fehlendem, fehlgeschlagenem oder über 48 Stunden altem Erfolg Exitcode 1;
+  ein laufender Job gilt höchstens eine Stunde als aktuell. Für die zusätzliche
+  E-Mail-Alarmierung `--check --notify` verwenden und zentral `DICOMA_ADMIN_EMAIL`,
+  `CONTACT_MAIL_FROM` und einen funktionsfähigen Mailtransport konfigurieren.
+  Jede fehlgeschlagene Prüfung versendet erneut eine Warnung; fehlende oder
+  ungültige Adressen und Versandfehler führen ebenfalls zu einem Fehler.
+  Den Prüfaufruf unabhängig vom Bereinigungsjob planen und seinen Exitcode
+  zusätzlich extern überwachen: Bei Ausfall des Schedulers, des Servers oder
+  des Mailtransports kann die Anwendung selbst keinen zuverlässigen Alarm
+  versenden. Bei mehreren Knoten muss der konfigurierte `LOCK_DSN` eine
+  gemeinsame Sperre bereitstellen oder genau ein Knoten den Job ausführen.
+  Die Migration für den Laufstatus muss vor der Aktivierung eingespielt sein.
+  Für die lokale DDEV-Entwicklung können die Daemons in der nicht versionierten
+  Datei `.ddev/config.recycle-bin.yaml` eingerichtet werden:
+
+  ```yaml
+  web_extra_daemons:
+      - name: recycle-bin-purge
+        command: bash /var/www/html/scripts/ddev-recycle-bin-job.sh purge
+        directory: /var/www/html
+      - name: recycle-bin-monitor
+        command: bash /var/www/html/scripts/ddev-recycle-bin-job.sh check
+        directory: /var/www/html
+  ```
+
+  Nach `ddev restart` laufen sie täglich bzw. stündlich, solange DDEV läuft;
+  beim Neustart wird der Bereinigungslauf erneut gestartet. Ergebnisse stehen
+  im Webcontainer-Log. DDEV ist kein Ersatz für die unabhängige Überwachung
+  einer Produktivinstallation.
+
 Jobs mit Output und Exitcode überwachen. Keine Bank-, E-Mail- oder
 Verschlüsselungssecrets in Logs aufnehmen. Bei mehreren Ausführungsknoten die
 bereits vorhandenen Lock-Mechanismen bzw. externes `flock` nutzen.

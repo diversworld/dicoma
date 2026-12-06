@@ -27,9 +27,15 @@ final class Phase8BarDutyHttpTest extends WebTestCase
     protected function setUp(): void
     {
         if (!extension_loaded('pdo_sqlite')) { self::markTestSkipped('pdo_sqlite required.'); }
-        $_ENV['DATABASE_URL'] = $_SERVER['DATABASE_URL'] = 'sqlite:///:memory:';
-        $_ENV['MAILER_DSN'] = $_SERVER['MAILER_DSN'] = 'null://null';
-        putenv('DATABASE_URL=sqlite:///:memory:'); putenv('MAILER_DSN=null://null');
+        foreach ([
+            'DATABASE_URL' => 'sqlite:///:memory:',
+            'MAILER_DSN' => 'null://null',
+            'PUBLIC_SITE_CLUB_ID' => '1',
+            'CLUB_FUNCTION_MEMBERSHIP_ENABLED' => '0',
+        ] as $name => $value) {
+            $_ENV[$name] = $_SERVER[$name] = $value;
+            putenv($name.'='.$value);
+        }
         $this->client = static::createClient(['environment' => 'test']); $this->client->disableReboot();
         $this->em = static::getContainer()->get(EntityManagerInterface::class);
         self::assertSame('pdo_sqlite', $this->em->getConnection()->getParams()['driver']);
@@ -100,7 +106,7 @@ final class Phase8BarDutyHttpTest extends WebTestCase
     {
         yield 'member' => [User::ROLE_MEMBER, false];
         yield 'bar manager' => [User::ROLE_BAR_MANAGER, true];
-        yield 'admin' => [User::ROLE_ADMIN, true];
+        yield 'admin' => [User::ROLE_ADMIN, false];
         yield 'superadmin' => [User::ROLE_SUPER_ADMIN, true];
     }
 
@@ -332,9 +338,10 @@ final class Phase8BarDutyHttpTest extends WebTestCase
         $shift = $this->shift('+3 days');
         $otherClub = (new Club())->setName('Foreign club'); $this->em->persist($otherClub);
         $other = $this->account('foreign', [User::ROLE_BAR_MANAGER], $otherClub);
-        $this->login($other);
-        $this->client->request('GET', '/bar-duty/'.$shift->getId()); self::assertResponseStatusCodeSame(404);
-        $this->post('assign', $shift->getId(), ['member' => $other->getMember()->getId()], 403);
+        $this->client->loginUser($other);
+        $this->client->request('GET', '/bar-duty/'.$shift->getId()); self::assertResponseStatusCodeSame(403);
+        $this->client->request('POST', '/admin/bar-duty/actions/assign/'.$shift->getId(), ['member' => $other->getMember()->getId()]);
+        self::assertResponseStatusCodeSame(403);
         self::assertSame(0, (int) $this->em->getConnection()->fetchOne('SELECT COUNT(*) FROM bar_duty_assignment'));
         $this->login($this->alice);
         foreach (['/bar-duty/report', '/bar-duty/report.csv', '/bar-duty/settings', '/bar-duty/plan'] as $url) { $this->client->request('GET', $url); self::assertResponseStatusCodeSame(403); }
@@ -449,7 +456,7 @@ final class Phase8BarDutyHttpTest extends WebTestCase
         self::assertSame('cancelled', $this->em->getConnection()->fetchOne('SELECT status FROM bar_duty_assignment WHERE id = ?', [$own->getId()]));
     }
 
-    public function testBackendRequiresSelectedMembershipClubButPortalRemainsAvailable(): void
+    public function testBackendAndPortalRemainScopedToConfiguredClub(): void
     {
         $super = $this->account('bar-super', [User::ROLE_SUPER_ADMIN]);
         $other = (new Club())->setName('Other synthetic club');
@@ -469,9 +476,6 @@ final class Phase8BarDutyHttpTest extends WebTestCase
         self::assertResponseStatusCodeSame(303);
         self::assertSame(1, $this->em->getRepository(BarDutyAssignment::class)->count(['status' => 'active']));
         $crawler = $this->client->request('GET', '/admin/bar-duty/'.$shift->getId());
-        $assignment = $this->em->getRepository(BarDutyAssignment::class)->findOneBy(['member' => $this->alice->getMember(), 'status' => 'active']);
-        $withdrawValues = $crawler->filter('form[action="/admin/bar-duty/actions/withdraw/'.$assignment->getId().'"]')->form()->getValues();
-        $withdrawValues['reason'] = 'Synthetic assignment change';
         $cashForm = $crawler->filter('form[action="/admin/bar-duty/actions/cash-book/'.$session->getId().'"]')->form();
         $cashValues = $cashForm->getValues();
         $cashValues['direction'] = 'in';
@@ -482,38 +486,15 @@ final class Phase8BarDutyHttpTest extends WebTestCase
         $this->client->request('GET', '/admin/calendar?month='.$month);
         self::assertSelectorExists('[data-event-key="bar-duty-'.$shift->getId().'"] a[href="/admin/bar-duty/'.$shift->getId().'"]');
 
-        $crawler = $this->client->request('GET', '/admin/settings');
-        self::assertSelectorExists('aside.sidebar a[href*="routeName=admin_settings_bar_services"]');
-        self::assertSelectorExists('a[href="/admin/settings/bar-services"]');
-        $this->client->submit($crawler->filter('form[name="admin_club"]')->first()->form(), [
-            'admin_club[club]' => (string) $other->getId(),
-        ]);
-        self::assertResponseRedirects();
-        $this->client->request('GET', '/admin/settings');
+        $this->client->request('GET', '/admin/de');
         self::assertResponseIsSuccessful();
-        self::assertSelectorNotExists('aside.sidebar a[href*="routeName=admin_settings_bar_services"]');
-        self::assertSelectorNotExists('a[href="/admin/settings/bar-services"]');
-        foreach (['/admin/bar-duty', '/admin/bar-duty/'.$shift->getId(), '/admin/bar-duty/cash',
-            '/admin/bar-duty/cash/'.$session->getId().'.csv', '/admin/bar-duty/plan',
-            '/admin/bar-duty/settings', '/admin/bar-duty/report', '/admin/bar-duty/report.csv',
-            '/admin/settings/bar-services'] as $url) {
-            $this->client->request('GET', $url);
-            self::assertResponseStatusCodeSame(403);
-        }
-        $before = $this->em->getConnection()->fetchAllAssociative('SELECT * FROM bar_cash_entry ORDER BY id');
-        $this->client->request('POST', '/admin/bar-duty/actions/cash-book/'.$session->getId(), $cashValues);
-        self::assertResponseStatusCodeSame(403);
-        self::assertSame($before, $this->em->getConnection()->fetchAllAssociative('SELECT * FROM bar_cash_entry ORDER BY id'));
-        $notices = $this->em->getRepository(BarDutyNotification::class)->count([]);
-        $this->client->request('POST', '/admin/bar-duty/actions/withdraw/'.$assignment->getId(), $withdrawValues);
-        self::assertResponseStatusCodeSame(403);
-        self::assertSame($notices, $this->em->getRepository(BarDutyNotification::class)->count([]));
-        self::assertSame(1, $this->em->getRepository(BarDutyAssignment::class)->count(['status' => 'active']));
-
-        $this->client->request('GET', '/admin/calendar?month='.$foreignShift->getStartsAt()->format('Y-m'));
-        self::assertResponseIsSuccessful();
-        self::assertSelectorExists('[data-event-key="bar-duty-'.$foreignShift->getId().'"]');
-        self::assertSelectorNotExists('[data-event-key="bar-duty-'.$foreignShift->getId().'"] a');
+        self::assertSelectorNotExists('form[name="admin_club"]');
+        $this->client->request('POST', '/admin/settings/club', ['admin_club' => ['club' => (string) $other->getId()]]);
+        self::assertResponseStatusCodeSame(404);
+        $this->client->request('GET', '/admin/bar-duty/'.$foreignShift->getId());
+        self::assertResponseStatusCodeSame(404);
+        $this->client->request('GET', '/bar-duty/'.$foreignShift->getId());
+        self::assertResponseStatusCodeSame(404);
         $crawler = $this->client->request('GET', '/bar-duty/'.$shift->getId());
         self::assertResponseIsSuccessful();
         $this->client->submit($crawler->selectButton('Für Dienst anmelden')->form());
@@ -534,31 +515,25 @@ final class Phase8BarDutyHttpTest extends WebTestCase
         self::assertResponseRedirects('/bar-duty', 303);
         self::assertSame('cancelled', $this->em->getConnection()->fetchOne('SELECT status FROM bar_duty_assignment WHERE id = ?', [$own->getId()]));
 
-        $crawler = $this->client->request('GET', '/admin/settings');
-        $this->client->submit($crawler->filter('form[name="admin_club"]')->first()->form(), [
-            'admin_club[club]' => (string) $this->club->getId(),
-        ]);
-        self::assertResponseRedirects();
         $this->client->request('POST', '/admin/bar-duty/actions/cash-book/'.$session->getId(), $cashValues);
         self::assertResponseStatusCodeSame(303);
         self::assertSame([300, 500], array_map('intval', $this->em->getConnection()->fetchFirstColumn('SELECT amount_cents FROM bar_cash_entry ORDER BY id')));
     }
 
-    public function testMissingSelectedBackendClubFailsClosed(): void
+    public function testRemovingAnotherClubDoesNotChangeConfiguredBackendClub(): void
     {
         $super = $this->account('bar-super-missing', [User::ROLE_SUPER_ADMIN]);
         $other = (new Club())->setName('Removed selected club');
         $this->em->persist($other); $this->em->flush();
         $this->login($super);
-        $crawler = $this->client->request('GET', '/admin/settings');
-        $this->client->submit($crawler->filter('form[name="admin_club"]')->first()->form(), [
-            'admin_club[club]' => (string) $other->getId(),
-        ]);
-        self::assertResponseRedirects();
+        $this->client->request('GET', '/admin/de');
+        self::assertSelectorNotExists('form[name="admin_club"]');
+        $this->client->request('POST', '/admin/settings/club', ['admin_club' => ['club' => (string) $other->getId()]]);
+        self::assertResponseStatusCodeSame(404);
         $this->em->remove($this->em->find(Club::class, $other->getId())); $this->em->flush();
         foreach (['/admin/bar-duty', '/admin/settings/bar-services'] as $url) {
             $this->client->request('GET', $url);
-            self::assertResponseStatusCodeSame(403);
+            self::assertResponseIsSuccessful();
         }
         $this->client->request('GET', '/bar-duty');
         self::assertResponseIsSuccessful();
@@ -617,10 +592,10 @@ final class Phase8BarDutyHttpTest extends WebTestCase
     }
     public static function noMemberAccess(): iterable { yield ['inactive']; yield ['contextless']; }
 
-    public function testBoardInheritsThekenleitungWithoutChangingMemberStatus(): void
+    public function testBoardDoesNotInheritBarManagement(): void
     {
         $board = $this->account('board', [User::ROLE_BOARD]);
-        $this->login($board); $this->client->request('GET', '/admin/bar-duty/settings'); self::assertResponseIsSuccessful();
+        $this->login($board); $this->client->request('GET', '/admin/bar-duty/settings'); self::assertResponseStatusCodeSame(403);
     }
 
     public function testMissingRecipientPersistsFailureWithoutCallingMailer(): void
@@ -827,7 +802,7 @@ final class Phase8BarDutyHttpTest extends WebTestCase
 
     private function login(User $user): void
     {
-        $this->management = array_intersect($user->getStoredRoles(), [User::ROLE_BAR_MANAGER, User::ROLE_ADMIN, User::ROLE_SUPER_ADMIN, User::ROLE_BOARD]) !== [];
+        $this->management = array_intersect($user->getRoles(), [User::ROLE_BAR_MANAGER, User::ROLE_SUPER_ADMIN]) !== [];
         $this->client->loginUser($user);
         $this->client->request('GET', '/bar-duty'); self::assertResponseIsSuccessful();
     }

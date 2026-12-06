@@ -79,10 +79,20 @@ final class Phase2FoundationHttpTest extends WebTestCase
         if (!extension_loaded('pdo_sqlite')) {
             self::markTestSkipped('pdo_sqlite is required for isolated HTTP tests.');
         }
-        $_ENV['DATABASE_URL'] = $_SERVER['DATABASE_URL'] = 'sqlite:///:memory:';
-        $_ENV['MAILER_DSN'] = $_SERVER['MAILER_DSN'] = 'null://null';
-        putenv('DATABASE_URL=sqlite:///:memory:');
-        putenv('MAILER_DSN=null://null');
+        $withoutClub = in_array($this->name(), [
+            'testGuestRegistrationVerificationAndLoginDoNotGrantMembership',
+            'testRegistrationWithoutValidCsrfCannotCreateIdentity',
+            'testGuestPasswordResetIsPersistentAndTokenCannotBeReused',
+        ], true);
+        foreach ([
+            'DATABASE_URL' => 'sqlite:///:memory:',
+            'MAILER_DSN' => 'null://null',
+            'PUBLIC_SITE_CLUB_ID' => $withoutClub ? '0' : '1',
+            'CLUB_FUNCTION_MEMBERSHIP_ENABLED' => '0',
+        ] as $name => $value) {
+            $_ENV[$name] = $_SERVER[$name] = $value;
+            putenv($name.'='.$value);
+        }
         $this->client = static::createClient(['environment' => 'test']);
         $this->client->disableReboot();
         $this->em = static::getContainer()->get(EntityManagerInterface::class);
@@ -168,8 +178,9 @@ final class Phase2FoundationHttpTest extends WebTestCase
 
     public function testSuperAdminCanManageGuestPersonAndActiveMemberRetainsPortalAccess(): void
     {
-        $member = $this->admin('member', 'ActiveIdentity', User::ROLE_MEMBER);
         $super = $this->admin('super', 'SuperIdentity', User::ROLE_SUPER_ADMIN);
+        $member = $this->admin('member', 'ActiveIdentity', User::ROLE_MEMBER);
+        $member->getMember()->setClub($super->getMember()->getClub());
         $guest = (new Person())->setFirstname('GuestIdentity')->setLastname('WithoutMembership');
         $this->em->persist($guest);
         $this->em->flush();
@@ -825,6 +836,8 @@ final class Phase2FoundationHttpTest extends WebTestCase
             'es' => 'Guardar visualización',
         ] as $locale => $label) {
             $this->client->request('GET', '/admin/'.$locale.'?routeName=admin_settings_website');
+            self::assertResponseRedirects('/admin/settings/website', 307);
+            $this->client->followRedirect();
             self::assertResponseIsSuccessful();
             self::assertSelectorTextContains('body', $label);
         }

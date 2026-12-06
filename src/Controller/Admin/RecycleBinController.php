@@ -26,10 +26,12 @@ final class RecycleBinController extends AbstractController
     #[Route('', name: 'admin_recycle_bin', methods: ['GET'])]
     public function index(EntityManagerInterface $em): Response
     {
-        return $this->render('admin/recycle_bin/index.html.twig', [
+        $response = $this->render('admin/recycle_bin/index.html.twig', [
             'entries' => $em->getRepository(RecycleBinEntry::class)->findBy([], ['deletedAt' => 'DESC']),
             'now' => new \DateTimeImmutable('now', new \DateTimeZone('UTC')),
         ]);
+        $response->setPrivate()->headers->addCacheControlDirective('no-store');
+        return $response;
     }
 
     #[Route('/{id}/restore', name: 'admin_recycle_bin_restore', requirements: ['id' => '\d+'], methods: ['POST'])]

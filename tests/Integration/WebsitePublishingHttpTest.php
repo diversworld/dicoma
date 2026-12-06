@@ -739,7 +739,7 @@ final class WebsitePublishingHttpTest extends WebTestCase
 
     public function testRecycleBinAllowsOnlyConfirmedSuperadminPermanentDeletion(): void
     {
-        $article = $this->publication('Privacy case', true);
+        $article = $this->publication('Privacy case Ä', true);
         $id = $article->getId();
         $admin = $this->account('recycle-privacy-super', [User::ROLE_SUPER_ADMIN]);
         $this->client->loginUser($this->press);
@@ -750,7 +750,8 @@ final class WebsitePublishingHttpTest extends WebTestCase
         self::assertResponseStatusCodeSame(403);
         $this->client->loginUser($admin);
         $crawler = $this->client->request('GET', '/admin/recycle-bin');
-        self::assertSelectorTextContains('details', 'Privacy case');
+        self::assertSelectorTextContains('details', 'Privacy case Ä');
+        self::assertStringContainsString('no-store', $this->client->getResponse()->headers->get('Cache-Control'));
         $form = $crawler->filter('form[action="/admin/recycle-bin/'.$entryId.'/delete"]')->form();
         $this->client->request('POST', $form->getUri(), ['_token' => 'invalid', 'confirm' => '1']);
         self::assertResponseStatusCodeSame(403);

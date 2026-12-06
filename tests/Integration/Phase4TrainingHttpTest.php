@@ -46,10 +46,15 @@ final class Phase4TrainingHttpTest extends WebTestCase
     protected function setUp(): void
     {
         if (!extension_loaded('pdo_sqlite')) { self::markTestSkipped('pdo_sqlite required.'); }
-        $_ENV['DATABASE_URL'] = $_SERVER['DATABASE_URL'] = 'sqlite:///:memory:';
-        $_ENV['MAILER_DSN'] = $_SERVER['MAILER_DSN'] = 'null://null';
-        putenv('DATABASE_URL=sqlite:///:memory:');
-        putenv('MAILER_DSN=null://null');
+        foreach ([
+            'DATABASE_URL' => 'sqlite:///:memory:',
+            'MAILER_DSN' => 'null://null',
+            'PUBLIC_SITE_CLUB_ID' => '1',
+            'CLUB_FUNCTION_MEMBERSHIP_ENABLED' => '0',
+        ] as $name => $value) {
+            $_ENV[$name] = $_SERVER[$name] = $value;
+            putenv($name.'='.$value);
+        }
         $this->client = static::createClient(['environment' => 'test']);
         $this->client->disableReboot();
         $this->em = static::getContainer()->get(EntityManagerInterface::class);
@@ -815,7 +820,7 @@ final class Phase4TrainingHttpTest extends WebTestCase
     }
 
     #[DataProvider('assessmentRoles')]
-    public function testPersonalAssessmentsUseAssignmentsForEveryInstructorRole(string $role, bool $managesClub): void
+    public function testPersonalAssessmentsUseAssignmentsForEveryInstructorRole(string $role, bool $managesTraining): void
     {
         $actor = $this->staff('assessment-actor', $role);
         $other = $this->staff('assessment-colleague', User::ROLE_INSTRUCTOR);
@@ -828,25 +833,25 @@ final class Phase4TrainingHttpTest extends WebTestCase
         $this->client->loginUser($actor);
 
         $this->client->request('GET', '/my-training/assess/'.$assigned->getId());
-        self::assertResponseIsSuccessful();
+        self::assertSame($role === User::ROLE_ADMIN ? 403 : 200, $this->client->getResponse()->getStatusCode());
         $this->client->request('GET', '/my-training/assess/'.$unassigned->getId());
         self::assertResponseStatusCodeSame(403);
         $this->client->request('GET', '/admin/training/assess/'.$unassigned->getId());
-        self::assertSame($managesClub ? 200 : 403, $this->client->getResponse()->getStatusCode());
+        self::assertSame($managesTraining ? 200 : 403, $this->client->getResponse()->getStatusCode());
 
         $course = $this->em->find(Courses::class, $course->getId());
         $actor = $this->em->find(User::class, $actor->getId());
         $course->setLeadInstructor($actor->getMember());
         $this->em->flush();
         $this->client->request('GET', '/my-training/assess/'.$unassigned->getId());
-        self::assertResponseIsSuccessful();
+        self::assertSame($role === User::ROLE_ADMIN ? 403 : 200, $this->client->getResponse()->getStatusCode());
     }
 
     public static function assessmentRoles(): iterable
     {
         yield 'instructor' => [User::ROLE_INSTRUCTOR, false];
         yield 'training manager' => [User::ROLE_TRAINING_MANAGER, true];
-        yield 'administrator' => [User::ROLE_ADMIN, true];
+        yield 'administrator' => [User::ROLE_ADMIN, false];
         yield 'superadministrator' => [User::ROLE_SUPER_ADMIN, true];
     }
 
@@ -1041,8 +1046,17 @@ final class Phase4TrainingHttpTest extends WebTestCase
             $this->client->request('GET', $url);
             $status = $this->client->getResponse()->getStatusCode();
             ++$checked;
-            if (in_array($name, ['admin_member_tank_check_booking_new', 'admin_tuv_notification_new'], true)) {
-                self::assertResponseStatusCodeSame(403);
+            $expectedClosed = [
+                'admin_member_tank_check_booking_new' => 403,
+                'admin_tuv_notification_new' => 403,
+                'admin_files_download' => 404,
+                'admin_club_new' => 403,
+                'admin_club_function_new' => 403,
+                'admin_delegated_user_new' => 403,
+                'admin_division_contribution_new' => 403,
+            ];
+            if (isset($expectedClosed[$name])) {
+                self::assertResponseStatusCodeSame($expectedClosed[$name]);
             } elseif ($status >= 400) {
                 $failures[] = $name . ' ' . $status . ' ' . rawurldecode($this->client->getResponse()->headers->get('X-Debug-Exception', ''));
             } elseif ($status === 200 && str_contains($this->client->getResponse()->headers->get('Content-Type', ''), 'text/html')) {
@@ -1220,7 +1234,7 @@ final class Phase4TrainingHttpTest extends WebTestCase
         $this->client->request('GET', '/booking/new');
         self::assertResponseRedirects('/admin/training', 303);
         $this->client->request('GET', '/tank/new');
-        self::assertResponseRedirects('/equipment-manager/tuv', 303);
+        self::assertResponseStatusCodeSame(403);
     }
 
     public function testGuestTimetableIsPersonOwnedPublishedAndFrontendEvenForAdministrators(): void

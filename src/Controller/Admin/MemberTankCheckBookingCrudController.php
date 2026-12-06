@@ -13,6 +13,7 @@ use App\Entity\TuvNotification;
 use App\Entity\MemberTankCheckResult;
 use App\Entity\MemberTankCheckStatusHistory;
 use App\Filter\TankOwnershipFilter;
+use EasyCorp\Bundle\EasyAdminBundle\Attribute\AdminRoute;
 use EasyCorp\Bundle\EasyAdminBundle\Router\AdminUrlGenerator;
 use EasyCorp\Bundle\EasyAdminBundle\Config\Action;
 use EasyCorp\Bundle\EasyAdminBundle\Config\Actions;
@@ -131,6 +132,7 @@ final class MemberTankCheckBookingCrudController extends AbstractCrudController
         yield TextField::new('priceSnapshot', 'Früherer Preis-Snapshot')->onlyOnDetail();
     }
 
+    #[AdminRoute(path: '/club-registration', name: 'club_registration', options: ['methods' => ['GET']])]
     public function clubRegistration(Request $request, EntityManagerInterface $em, AdminUrlGenerator $urls, \App\Service\TuvArticleSelector $selector): Response
     {
         $checks = $em->getRepository(\App\Entity\TankCheck::class)->findBy([], ['checkDate' => 'ASC']);
@@ -165,6 +167,7 @@ final class MemberTankCheckBookingCrudController extends AbstractCrudController
         ]);
     }
 
+    #[AdminRoute(path: '/operations', name: 'operations', options: ['methods' => ['GET']])]
     public function operations(Request $request, EntityManagerInterface $em, AdminUrlGenerator $urls): Response
     {
         $rawId = $request->query->get('entityId');
@@ -184,6 +187,7 @@ final class MemberTankCheckBookingCrudController extends AbstractCrudController
         return $this->render('admin/tuv/operations.html.twig', compact('booking','handovers','docs','groupLink','members','notifications','backUrl'));
     }
 
+    #[AdminRoute(path: '/booking-services', name: 'booking_services', options: ['methods' => ['GET']])]
     public function bookingServices(Request $request, EntityManagerInterface $em, AdminUrlGenerator $adminUrlGenerator): Response
     {
         // Custom CRUD action: die ID explizit laden, unabhängig vom Entity-Kontext.
@@ -245,6 +249,7 @@ final class MemberTankCheckBookingCrudController extends AbstractCrudController
         ]);
     }
 
+    #[AdminRoute(path: '/inspection-result', name: 'inspection_result')]
     public function inspectionResult(Request $request, EntityManagerInterface $em, AdminUrlGenerator $adminUrlGenerator): Response
     {
         $rawId = $request->query->get('entityId');
@@ -318,6 +323,7 @@ final class MemberTankCheckBookingCrudController extends AbstractCrudController
         return $negative ? -$cents : $cents;
     }
 
+    #[AdminRoute(path: '/confirm-advance', name: 'confirm_advance', options: ['methods' => ['GET']])]
     public function confirmAdvance(Request $request, EntityManagerInterface $em, AdminUrlGenerator $adminUrlGenerator): Response
     {
         // EasyAdmin custom CRUD actions pass the record ID as query parameter.

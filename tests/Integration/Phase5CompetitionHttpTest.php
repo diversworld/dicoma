@@ -53,9 +53,15 @@ final class Phase5CompetitionHttpTest extends WebTestCase
     protected function setUp(): void
     {
         if (!extension_loaded('pdo_sqlite')) { self::markTestSkipped('pdo_sqlite required.'); }
-        $_ENV['DATABASE_URL'] = $_SERVER['DATABASE_URL'] = 'sqlite:///:memory:';
-        $_ENV['MAILER_DSN'] = $_SERVER['MAILER_DSN'] = 'null://null';
-        putenv('DATABASE_URL=sqlite:///:memory:'); putenv('MAILER_DSN=null://null');
+        foreach ([
+            'DATABASE_URL' => 'sqlite:///:memory:',
+            'MAILER_DSN' => 'null://null',
+            'PUBLIC_SITE_CLUB_ID' => '1',
+            'CLUB_FUNCTION_MEMBERSHIP_ENABLED' => '0',
+        ] as $name => $value) {
+            $_ENV[$name] = $_SERVER[$name] = $value;
+            putenv($name.'='.$value);
+        }
         $this->client = static::createClient(['environment' => 'test']);
         $this->client->disableReboot();
         $this->em = static::getContainer()->get(EntityManagerInterface::class);

@@ -85,6 +85,7 @@ abstract class WebsitePublicationCrudController extends AbstractCrudController
         $disabled = [Action::DELETE, Action::BATCH_DELETE, Action::DETAIL];
         if (!$this->access->can(PermissionAction::CREATE)) { $disabled[] = Action::NEW; }
         if (!$this->access->can(PermissionAction::EDIT)) { $disabled[] = Action::EDIT; }
+        if (!$this->access->can(PermissionAction::DELETE)) { $disabled[] = Action::DELETE; }
         return $actions->disable(...$disabled);
     }
 

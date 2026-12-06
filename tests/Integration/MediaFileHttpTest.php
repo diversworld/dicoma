@@ -200,6 +200,8 @@ final class MediaFileHttpTest extends WebTestCase
         } catch (\RuntimeException) {
             self::assertFileExists($path);
             self::assertSame(1, $this->em->getRepository(\App\Entity\RecycleBinEntry::class)->count([]));
+            self::assertSame('failed', $this->em->getConnection()->fetchOne('SELECT status FROM recycle_bin_purge_status WHERE id = 1'));
+            self::assertSame(1, $tester->execute(['--check' => true]));
         }
         file_put_contents($path, $content);
         $replacement = new MediaFile($this->em->find(Club::class, $this->club->getId()), $file->getStorageName(), 'replacement.pdf', 'application/pdf', strlen($content), '');
@@ -299,6 +301,72 @@ final class MediaFileHttpTest extends WebTestCase
         $this->em->clear();
         self::assertNotNull($this->em->find(MediaFile::class, $replacementId));
         self::assertSame($content, file_get_contents($path));
+    }
+
+    public function testPurgeMonitoringDetectsMissingStaleAndSuccessfulRuns(): void
+    {
+        $tester = new \Symfony\Component\Console\Tester\CommandTester(static::getContainer()->get(\App\Command\RecycleBinPurgeCommand::class));
+        self::assertSame(1, $tester->execute(['--check' => true]));
+        self::assertSame(0, $tester->execute([]));
+        self::assertSame(1, $tester->execute(['--check' => true]));
+        self::assertSame(0, $tester->execute(['--apply' => true]));
+        self::assertSame(0, $tester->execute(['--check' => true]));
+        $this->em->getConnection()->update('recycle_bin_purge_status', ['status' => 'running'], ['id' => 1]);
+        self::assertSame(0, $tester->execute(['--check' => true]));
+        $this->em->getConnection()->update('recycle_bin_purge_status', ['status' => 'success'], ['id' => 1]);
+        $this->em->getConnection()->update('recycle_bin_purge_status', ['completed_at' => '2000-01-01 00:00:00'], ['id' => 1]);
+        self::assertSame(1, $tester->execute(['--check' => true]));
+        $this->em->getConnection()->update('recycle_bin_purge_status', ['status' => 'running', 'started_at' => '2000-01-01 00:00:00'], ['id' => 1]);
+        self::assertSame(1, $tester->execute(['--check' => true]));
+        self::assertSame(2, $tester->execute(['--apply' => true, '--check' => true]));
+        self::assertSame(2, $tester->execute(['--notify' => true]));
+    }
+
+    public function testPurgeMonitorNotifiesAdminWhenStatusCannotBeRead(): void
+    {
+        $this->em->getConnection()->executeStatement('DROP TABLE recycle_bin_purge_status');
+        $mailer = $this->createMock(\Symfony\Component\Mailer\MailerInterface::class);
+        $mailer->expects(self::once())->method('send')->with(self::callback(
+            static fn (\Symfony\Component\Mime\Email $message): bool =>
+                $message->getTo()[0]->getAddress() === 'admin@example.invalid'
+                && $message->getFrom()[0]->getAddress() === 'sender@example.invalid',
+        ));
+        $command = new \App\Command\RecycleBinPurgeCommand(
+            $this->em,
+            static::getContainer()->get(\App\Service\RecycleBin::class),
+            new \Symfony\Component\Lock\LockFactory(new \Symfony\Component\Lock\Store\FlockStore()),
+            $mailer,
+            new \Psr\Log\NullLogger(),
+            'admin@example.invalid',
+            'sender@example.invalid',
+        );
+        $tester = new \Symfony\Component\Console\Tester\CommandTester($command);
+        self::assertSame(1, $tester->execute(['--check' => true, '--notify' => true]));
+    }
+
+    public function testPurgeMonitorRequiresAdminAddressEvenAfterSuccessfulRun(): void
+    {
+        $this->em->getConnection()->insert('recycle_bin_purge_status', [
+            'id' => 1,
+            'status' => 'success',
+            'started_at' => gmdate('Y-m-d H:i:s'),
+            'completed_at' => gmdate('Y-m-d H:i:s'),
+            'purged_count' => 0,
+        ]);
+        $mailer = $this->createMock(\Symfony\Component\Mailer\MailerInterface::class);
+        $mailer->expects(self::never())->method('send');
+        $command = new \App\Command\RecycleBinPurgeCommand(
+            $this->em,
+            static::getContainer()->get(\App\Service\RecycleBin::class),
+            new \Symfony\Component\Lock\LockFactory(new \Symfony\Component\Lock\Store\FlockStore()),
+            $mailer,
+            new \Psr\Log\NullLogger(),
+            '',
+            'sender@example.invalid',
+        );
+        $tester = new \Symfony\Component\Console\Tester\CommandTester($command);
+        self::assertSame(1, $tester->execute(['--check' => true, '--notify' => true]));
+        self::assertStringContainsString('DICOMA_ADMIN_EMAIL', $tester->getDisplay());
     }
 
     public function testFunctionFolderPermissionsRestrictListsAndDirectFileRequests(): void
