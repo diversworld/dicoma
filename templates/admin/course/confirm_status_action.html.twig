@@ -1,39 +1,88 @@
-{% extends 'admin/standalone_base.html.twig' %}
-{% block title %}{{ mode == 'complete' ? 'Kurs abschließen' : 'Kurs wieder öffnen' }} – {{ course }}{% endblock %}
-{% block admin_body %}
-<main class="container py-4">
-    <h1>{{ mode == 'complete' ? 'Kurs abschließen' : 'Kurs wieder öffnen' }}</h1>
-    <p>Kurs: <strong>{{ course }}</strong></p>
-    {% if mode == 'complete' %}
-        <section class="panel">
-            <h2>Abschluss-Checkliste</h2>
-            <ul>
-                <li>Ausbildungsanforderungen: {{ hasRequirements ? 'Hinterlegt' : 'Nicht hinterlegt' }}</li>
-                <li>Kursteilnehmer: {{ participantCount }}</li>
-                <li>Abschließender Teilnehmerstatus: {{ statusesFinal ? 'Alle vorhanden' : 'Noch offen' }}</li>
-                <li>Teilnehmer mit offenen Pflichtnachweisen: {{ missingEvidence }}</li>
-            </ul>
-            <p class="muted small">Die Pflichtnachweise sind eine zusätzliche Orientierung. Die bestehende verbindliche Abschlussregel prüft die abschließenden Teilnehmerstatus. Fehlende Pflichtnachweise werden hier nicht automatisch als zusätzliche Sperre gewertet.</p>
-        </section>
-        {% if not canSubmit %}<p class="warn">Der Kurs kann derzeit nicht abgeschlossen werden.</p>{% endif %}
-        <p><a class="btn" href="{{ path('admin_course_completion_wizard', {id: course.id}) }}">Teilnehmer-Abschlussstatus bearbeiten</a></p>
-    {% else %}
-        <section class="panel">
-            <p>Der Kurs wird in den Status „In Durchführung“ zurückgesetzt. Vorhandene Bewertungen und Nachweise bleiben erhalten.</p>
-            {% if not canSubmit %}<p class="warn">Dieser Kurs ist nicht abgeschlossen.</p>{% endif %}
-        </section>
-    {% endif %}
-    {% if canSubmit %}
-        <form action="{{ submitUrl }}" method="post">
-            <input type="hidden" name="_token" value="{{ csrf_token(tokenId) }}">
-            {% if mode == 'reopen' %}
-                <label for="reopen-reason">Begründung für die Wiederöffnung (Pflichtfeld)</label>
-                <textarea class="dw-status-note" id="reopen-reason" name="reason" minlength="3" maxlength="1000" required rows="3" ></textarea>
-                <p class="muted small">Die Begründung wird in der Änderungshistorie gespeichert.</p>
+{% extends '@EasyAdmin/page/content.html.twig' %}
+
+{% block content_title %}{{ mode == 'complete' ? 'Kurs abschließen' : 'Kurs wieder öffnen' }} – {{ course }}{% endblock %}
+
+{% block main %}
+    <div class="content-panel">
+        <div class="content-panel-body">
+            <p class="mb-4">Kurs: <strong>{{ course }}</strong></p>
+
+            {% if mode == 'complete' %}
+                <div class="alert alert-info mb-4">
+                    <strong>Hinweis:</strong> Pflichtnachweise sind eine zusätzliche Orientierung.
+                    Die verbindliche Abschlussregel prüft die abschließenden Teilnehmerstatus.
+                </div>
+
+                <div class="card mb-4">
+                    <div class="card-header"><strong>Abschluss-Checkliste</strong></div>
+                    <div class="card-body">
+                        <ul class="mb-0">
+                            <li>Ausbildungsanforderungen: {{ hasRequirements ? 'Hinterlegt' : 'Nicht hinterlegt' }}</li>
+                            <li>Kursteilnehmer: {{ participantCount }}</li>
+                            <li>Abschließender Teilnehmerstatus: {{ statusesFinal ? 'Alle vorhanden' : 'Noch offen' }}</li>
+                            <li>Teilnehmer mit offenen Pflichtnachweisen: {{ missingEvidence }}</li>
+                        </ul>
+                    </div>
+                </div>
+
+                {% if not canSubmit %}
+                    <div class="alert alert-warning mb-4">
+                        Der Kurs kann derzeit nicht abgeschlossen werden.
+                    </div>
+                {% endif %}
+
+                <a class="btn btn-outline-primary mb-4" href="{{ path('admin_course_completion_wizard', {id: course.id}) }}">
+                    Teilnehmer-Abschlussstatus bearbeiten
+                </a>
+            {% else %}
+                <div class="card mb-4">
+                    <div class="card-body">
+                        <p class="mb-0">
+                            Der Kurs wird in den Status „In Durchführung“ zurückgesetzt.
+                            Vorhandene Bewertungen und Nachweise bleiben erhalten.
+                        </p>
+                    </div>
+                </div>
+
+                {% if not canSubmit %}
+                    <div class="alert alert-warning mb-4">Dieser Kurs ist nicht abgeschlossen.</div>
+                {% endif %}
             {% endif %}
-            <button class="btn" type="submit">{{ mode == 'complete' ? 'Kurs jetzt abschließen' : 'Kurs jetzt wieder öffnen' }}</button>
-        </form>
-    {% endif %}
-    <p><a class="btn" href="{{ path('admin_course_history', {id: course.id}) }}">Änderungshistorie</a> <a class="btn" href="{{ backUrl }}">Abbrechen / Zur Kurszentrale</a></p>
-</main>
+
+            {% if canSubmit %}
+                <form action="{{ submitUrl }}" method="post" class="mb-4">
+                    <input type="hidden" name="_token" value="{{ csrf_token(tokenId) }}">
+
+                    {% if mode == 'reopen' %}
+                        <div class="mb-3">
+                            <label class="form-label" for="reopen-reason">Begründung für die Wiederöffnung</label>
+                            <textarea
+                                class="form-control"
+                                id="reopen-reason"
+                                name="reason"
+                                minlength="3"
+                                maxlength="1000"
+                                required
+                                rows="3"
+                            ></textarea>
+                            <div class="form-text">Die Begründung wird in der Änderungshistorie gespeichert.</div>
+                        </div>
+                    {% endif %}
+
+                    <div class="d-flex flex-wrap gap-2">
+                        <button class="btn {{ mode == 'complete' ? 'btn-danger' : 'btn-warning' }}" type="submit">
+                            {{ mode == 'complete' ? 'Kurs jetzt abschließen' : 'Kurs jetzt wieder öffnen' }}
+                        </button>
+                        <a class="btn btn-outline-secondary" href="{{ backUrl }}">Abbrechen / Zur Kurszentrale</a>
+                        <a class="btn btn-outline-secondary" href="{{ path('admin_course_history', {id: course.id}) }}">Änderungshistorie</a>
+                    </div>
+                </form>
+            {% else %}
+                <div class="d-flex flex-wrap gap-2">
+                    <a class="btn btn-outline-secondary" href="{{ backUrl }}">Zurück / Zur Kurszentrale</a>
+                    <a class="btn btn-outline-secondary" href="{{ path('admin_course_history', {id: course.id}) }}">Änderungshistorie</a>
+                </div>
+            {% endif %}
+        </div>
+    </div>
 {% endblock %}

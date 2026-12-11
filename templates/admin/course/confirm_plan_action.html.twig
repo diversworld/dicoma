@@ -2,10 +2,11 @@
 
 {% block content_title %}{{ mode == 'import' ? 'Ausbildungsplan übernehmen' : 'Kurstermine erzeugen' }} – {{ course }}{% endblock %}
 {% block main %}
-<div class="container-fluid py-3">
-    <h1>{{ mode == 'import' ? 'Ausbildungsplan übernehmen' : 'Kurstermine erzeugen' }}</h1>
-    <p>Kurs: <strong>{{ course }}</strong></p>
-    <div class="card p-3 table-responsive">
+    <div class="content-panel">
+        <div class="content-panel-body">
+    <p class="mb-4">Kurs: <strong>{{ course }}</strong></p>
+    <div class="card mb-4">
+        <div class="card-body table-responsive">
         {% if mode == 'import' %}
             <p>Diese bislang fehlenden Ausbildungsanforderungen werden ergänzt. Bestehende Einträge bleiben unverändert.</p>
             <table class="table table-striped"><thead><tr><th>Ausbildungseinheit</th><th>Vorgesehene Termine</th></tr></thead><tbody>
@@ -19,8 +20,9 @@
             {% else %}<tr><td colspan="5">Keine Ausbildungsanforderungen vorhanden.</td></tr>{% endfor %}
             </tbody></table>
         {% endif %}
+        </div>
     </div>
-    <div class="d-flex gap-2 mt-3">
+    <div class="d-flex flex-wrap gap-2">
         {% if (mode == 'import' and rows|length > 0) or (mode == 'generate' and missing > 0) %}
         <form action="{{ submitUrl }}" method="post">
             <input type="hidden" name="_token" value="{{ csrf_token(tokenId) }}">
@@ -29,5 +31,6 @@
         {% endif %}
         <a class="btn btn-outline-secondary" href="{{ backUrl }}">Abbrechen / Zur Kurszentrale</a>
     </div>
-</div>
+        </div>
+    </div>
 {% endblock %}

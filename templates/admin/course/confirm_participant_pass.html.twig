@@ -1,19 +1,31 @@
-{% extends 'admin/standalone_base.html.twig' %}
-{% block title %}Teilnehmerabschluss bestätigen{% endblock %}
-{% block admin_body %}
-<main class="panel">
-    <h1>Teilnehmerabschluss bestätigen</h1>
-    <p>Kurs: {{ course }}</p>
-    <p>Teilnehmer: {{ participant.fullName }}</p>
-    <p>Diese Aktion prüft Pflichtnachweise und kann eine Qualifikation vergeben.</p>
-    {% if allowed %}
-        <form method="post" action="{{ path('admin_participant_pass_confirm', {id: participant.id}) }}">
-            <input type="hidden" name="_token" value="{{ csrf_token(tokenId) }}">
-            <button class="btn" type="submit">Verbindlich als bestanden abschließen</button>
-        </form>
-    {% else %}
-        <p>Der Abschluss ist für diesen Teilnehmer nicht möglich.</p>
-    {% endif %}
-    <p><a href="{{ backUrl }}">Abbrechen und zurück</a></p>
-</main>
+{% extends '@EasyAdmin/page/content.html.twig' %}
+
+{% block content_title %}Teilnehmerabschluss bestätigen{% endblock %}
+
+{% block main %}
+    <div class="content-panel">
+        <div class="content-panel-body">
+            <dl class="row mb-4">
+                <dt class="col-sm-3">Kurs</dt>
+                <dd class="col-sm-9">{{ course }}</dd>
+                <dt class="col-sm-3">Teilnehmer</dt>
+                <dd class="col-sm-9">{{ participant.fullName }}</dd>
+            </dl>
+
+            <div class="alert alert-info mb-4">
+                Diese Aktion prüft Pflichtnachweise und kann eine Qualifikation vergeben.
+            </div>
+
+            {% if allowed %}
+                <form method="post" action="{{ path('admin_participant_pass_confirm', {id: participant.id}) }}" class="d-flex flex-wrap gap-2">
+                    <input type="hidden" name="_token" value="{{ csrf_token(tokenId) }}">
+                    <button class="btn btn-primary" type="submit">Verbindlich als bestanden abschließen</button>
+                    <a class="btn btn-outline-secondary" href="{{ backUrl }}">Abbrechen</a>
+                </form>
+            {% else %}
+                <div class="alert alert-warning mb-4">Der Abschluss ist für diesen Teilnehmer nicht möglich.</div>
+                <a class="btn btn-outline-secondary" href="{{ backUrl }}">Zurück</a>
+            {% endif %}
+        </div>
+    </div>
 {% endblock %}

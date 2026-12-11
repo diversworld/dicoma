@@ -15,9 +15,9 @@
     {{ parent() }}
     {% if app.user %}
         <twig:ea:ActionMenu:ActionList:Divider />
-        <form method="post" action="{{ path('app_logout') }}" class="dicoma-admin-logout-form">
+        <form method="post" action="{{ path('app_logout') }}" class="m-0">
             <input type="hidden" name="_csrf_token" value="{{ csrf_token('logout') }}">
-            <button type="submit" class="dicoma-admin-logout" aria-label="{{ 'Abmelden'|trans }}">
+            <button type="submit" class="dropdown-item d-flex align-items-center gap-2">
                 <i class="fa fa-right-from-bracket" aria-hidden="true"></i>
                 <span>{{ 'Abmelden'|trans }}</span>
             </button>
