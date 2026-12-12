@@ -10,7 +10,7 @@
         {% set breakdown = breakdowns[charge.id] ?? null %}
         <tr>
             <td>
-                {{ (charge.log ? 'Einzelfüllung #%id%' : 'Viererfüllung #%id%')|trans({'%id%': charge.log ? charge.log.id : charge.batch.id}) }}
+                {{ (charge.log ? 'Einzelfüllung #%id%' : 'Füllvorgang (mehrere Flaschen) #%id%')|trans({'%id%': charge.log ? charge.log.id : charge.batch.id}) }}
                 {% if breakdown %}
                     <div class="small text-muted mt-1">
                         {{ 'berechnet aus %liters% L × %rate% €/Bar-L'|trans({

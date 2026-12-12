@@ -1,0 +1,164 @@
+{% extends 'training_manager_portal/layout.html.twig' %}
+
+{% block training_manager_body %}
+<h1>Dashboard Ausbildungsleitung</h1>
+<p class="muted">Überblick über laufende Kurse, Instruktor-Auslastung und Kennzahlen.</p>
+
+<div class="tmp-card">
+    <div class="tmp-grid">
+        <div class="tmp-metric">
+            <div class="tmp-metric__value">{{ totals.courses }}</div>
+            <p class="tmp-metric__label">Kurse (gesamt)</p>
+        </div>
+        <div class="tmp-metric">
+            <div class="tmp-metric__value">{{ active }}</div>
+            <p class="tmp-metric__label">Kurse mit anstehenden Terminen</p>
+        </div>
+        <div class="tmp-metric">
+            <div class="tmp-metric__value">{{ missingLead }}</div>
+            <p class="tmp-metric__label">Kurse ohne Kursleitung</p>
+        </div>
+        <div class="tmp-metric">
+            <div class="tmp-metric__value">{{ missingScheduleInstructor }}</div>
+            <p class="tmp-metric__label">Anstehende Termine ohne Instruktor</p>
+        </div>
+        <div class="tmp-metric">
+            <div class="tmp-metric__value">{{ totals.participants }}</div>
+            <p class="tmp-metric__label">Teilnahmen (gesamt)</p>
+        </div>
+    </div>
+</div>
+
+<div class="row">
+    <div class="col-lg-6">
+        <div class="tmp-card">
+            <div class="d-flex justify-content-between align-items-baseline">
+                <h2 class="mb-0">Instruktor-Auslastung</h2>
+                <span class="tmp-pill">nächste 90 Tage</span>
+            </div>
+            <p class="muted">Geplante Last + Hinweis zur fairen Verteilung (basierend auf Stunden).</p>
+            <div class="muted" style="margin-bottom:.5rem;">
+                Ø {{ instructorBalance.avgHours|number_format(1, ',', '.') }} Std. je Instruktor.
+                <span class="tmp-pill tmp-pill--ok">OK</span>
+                <span class="tmp-pill tmp-pill--under">Unterlast</span>
+                <span class="tmp-pill tmp-pill--over">Überlast</span>
+            </div>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                    <tr>
+                        <th>Instruktor</th>
+                        <th>Kurse</th>
+                        <th>Termine</th>
+                        <th>Stunden</th>
+                        <th>Parallel‑Tage</th>
+                        <th>Max. parallel</th>
+                        <th>Verteilung</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    {% for row in instructorLoad %}
+                        <tr>
+                            <td>{{ row.name }}</td>
+                            <td>{{ row.courseCount }}</td>
+                            <td>{{ row.appointments }}</td>
+                            <td>{{ row.hours|number_format(1, ',', '.') }}</td>
+                            <td>{{ row.parallelDays }}</td>
+                            <td>{{ row.maxParallel }}</td>
+                            <td>
+                                {% set flag = instructorBalance.flags[row.id] ?? 'ok' %}
+                                {% if flag == 'over' %}
+                                    <span class="tmp-pill tmp-pill--over" title="Deutlich über dem Durchschnitt (≥ 135%)">Überlast</span>
+                                {% elseif flag == 'under' %}
+                                    <span class="tmp-pill tmp-pill--under" title="Deutlich unter dem Durchschnitt (≤ 65%)">Unterlast</span>
+                                {% else %}
+                                    <span class="tmp-pill tmp-pill--ok" title="Im Bereich um den Durchschnitt">OK</span>
+                                {% endif %}
+                            </td>
+                        </tr>
+                    {% else %}
+                        <tr><td colspan="7">Keine geplanten Termine.</td></tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="muted" style="margin-top:.5rem;">
+                Parallel‑Tage = Tage mit mehr als einem Termin.
+                Max. parallel = höchste zeitliche Überschneidung an einem Tag.
+            </div>
+        </div>
+
+        <div class="tmp-card">
+            <div class="d-flex justify-content-between align-items-baseline">
+                <h2 class="mb-0">Instruktor‑KPIs ({{ "now"|date("Y") }})</h2>
+                <span class="tmp-pill">laufendes Jahr</span>
+            </div>
+            <p class="muted">Durchgeführte/terminierte Einheiten im Kalenderjahr – inkl. Parallelität.</p>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                    <tr>
+                        <th>Instruktor</th>
+                        <th>Kurse</th>
+                        <th>Termine</th>
+                        <th>Std.</th>
+                        <th>Parallel‑Tage</th>
+                        <th>Max. parallel</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    {% for row in instructorYearRows %}
+                        <tr>
+                            <td>{{ row.name }}</td>
+                            <td>{{ row.courses }}</td>
+                            <td>{{ row.appointments }}</td>
+                            <td>{{ row.hours|number_format(1, ',', '.') }}</td>
+                            <td>{{ row.parallelDays }}</td>
+                            <td>{{ row.maxParallel }}</td>
+                        </tr>
+                    {% else %}
+                        <tr><td colspan="6">Keine Daten im laufenden Jahr.</td></tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-6">
+        <div class="tmp-card">
+            <div class="d-flex justify-content-between align-items-baseline">
+                <h2 class="mb-0">KPIs</h2>
+                <a class="btn btn-outline-primary btn-sm" href="{{ path('training_manager_portal_kpis') }}">Details</a>
+            </div>
+            <p class="muted">Schnellübersicht der letzten Jahre.</p>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                    <tr>
+                        <th>Jahr</th>
+                        <th>Kurse</th>
+                        <th>Termine</th>
+                        <th>Std.</th>
+                        <th>Teiln.</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    {% for year, row in kpis %}
+                        <tr>
+                            <td><a href="{{ path('training_manager_portal_kpis', {year: year}) }}">{{ year }}</a></td>
+                            <td>{{ row.courses }}</td>
+                            <td>{{ row.appointments }}</td>
+                            <td>{{ row.hours|number_format(1, ',', '.') }}</td>
+                            <td>{{ row.participants }}</td>
+                        </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+{% endblock %}
+

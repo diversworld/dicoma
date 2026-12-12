@@ -1,0 +1,134 @@
+{% extends 'training_manager_portal/layout.html.twig' %}
+
+{% block training_manager_body %}
+<h1>Kurse &amp; Instruktor-Zuweisungen</h1>
+<p class="muted">Alle Kurse im Verein, inkl. Fortschritt, Auslastung und schneller Ersatz-Zuweisung.</p>
+
+<div class="tmp-card">
+    <div class="d-flex justify-content-between align-items-baseline">
+        <h2 class="mb-0">Last‑Übersicht</h2>
+        <span class="tmp-pill">nächste 90 Tage</span>
+    </div>
+    <p class="muted">Hilft bei gleichmäßiger Kursverteilung (Auswahl ist nach geringster Last sortiert).</p>
+    <div class="table-wrap">
+        <table>
+            <thead>
+            <tr>
+                <th>Instruktor</th>
+                <th>Kurse</th>
+                <th>Termine</th>
+                <th>Std.</th>
+                <th>Verteilung</th>
+            </tr>
+            </thead>
+            <tbody>
+            {% for instructor in instructors %}
+                {% set meta = instructorMeta[instructor.id] ?? null %}
+                <tr>
+                    <td>{{ instructor.fullName }}{% if recommendedInstructorId and recommendedInstructorId == instructor.id %} <span class="tmp-pill tmp-pill--under">Empfehlung</span>{% endif %}</td>
+                    <td>{{ meta ? meta.courseCount : 0 }}</td>
+                    <td>{{ meta ? meta.appointments : 0 }}</td>
+                    <td>{{ meta ? meta.hours|number_format(1, ',', '.') : '0,0' }}</td>
+                    <td>
+                        {% set flag = instructorBalance.flags[instructor.id] ?? 'ok' %}
+                        {% if flag == 'over' %}
+                            <span class="tmp-pill tmp-pill--over">Überlast</span>
+                        {% elseif flag == 'under' %}
+                            <span class="tmp-pill tmp-pill--under">Unterlast</span>
+                        {% else %}
+                            <span class="tmp-pill tmp-pill--ok">OK</span>
+                        {% endif %}
+                    </td>
+                </tr>
+            {% else %}
+                <tr><td colspan="5">Keine Instruktoren gefunden.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="tmp-card">
+    <div class="table-wrap">
+        <table>
+            <thead>
+            <tr>
+                <th>Kurs</th>
+                <th>Status</th>
+                <th>Fortschritt</th>
+                <th>Auslastung</th>
+                <th>Kursleitung</th>
+                <th>Zuweisung ändern</th>
+            </tr>
+            </thead>
+            <tbody>
+            {% for row in courses %}
+                <tr>
+                    <td>
+                        <strong>{{ row.title }}</strong><br>
+                        <span class="muted">ID {{ row.id }}</span>
+                        {% if row.unassignedUpcoming > 0 %}
+                            <span class="tmp-pill tmp-pill--warn">{{ row.unassignedUpcoming }} Termine ohne Instruktor</span>
+                        {% endif %}
+                    </td>
+                    <td>{{ row.status }}</td>
+                    <td>
+                        <span class="tmp-pill">{{ row.past }}/{{ row.past + row.upcoming }} Termine</span>
+                        <div class="muted">{{ row.upcoming }} anstehend</div>
+                    </td>
+                    <td>
+                        {% if row.capacity %}
+                            <span class="tmp-pill">{{ row.participants }}/{{ row.capacity }} ({{ row.occupancy }}%)</span>
+                        {% else %}
+                            <span class="tmp-pill">{{ row.participants }} Teilnahmen</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% if row.leadInstructor %}
+                            {{ row.leadInstructor.fullName }}
+                        {% else %}
+                            <span class="tmp-pill tmp-pill--warn">nicht gesetzt</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        <form class="tmp-form" method="post" action="{{ path('training_manager_portal_course_assign', {id: row.id}) }}">
+                            <input type="hidden" name="_token" value="{{ csrf_token('training_manager_assign_' ~ row.id) }}">
+
+                            <label class="visually-hidden" for="course-assign-{{ row.id }}">Ausbilder auswählen</label>
+                            <select id="course-assign-{{ row.id }}" class="form-select form-select-sm" name="instructor">
+                                <option value="">— Kursleitung entfernen —</option>
+                                {% for instructor in instructors %}
+                                    {% set meta = instructorMeta[instructor.id] ?? null %}
+                                    {% set hint = meta ? (meta.hours|number_format(1, ',', '.') ~ ' Std., ' ~ meta.courseCount ~ ' Kurse') : '0,0 Std., 0 Kurse' %}
+                                    <option value="{{ instructor.id }}"{{ row.leadInstructor and row.leadInstructor.id == instructor.id ? ' selected' : '' }}>
+                                        {{ instructor.fullName }} ({{ hint }}){% if recommendedInstructorId and recommendedInstructorId == instructor.id %} · Empfehlung{% endif %}
+                                    </option>
+                                {% endfor %}
+                            </select>
+
+                            <div class="form-check form-check-inline">
+                                <input class="form-check-input" type="checkbox" name="applyToUpcoming" id="apply-upcoming-{{ row.id }}" value="1">
+                                <label class="form-check-label" for="apply-upcoming-{{ row.id }}">auch Termine</label>
+                            </div>
+                            <div class="form-check form-check-inline">
+                                <input class="form-check-input" type="checkbox" name="replaceUpcoming" id="replace-upcoming-{{ row.id }}" value="1">
+                                <label class="form-check-label" for="replace-upcoming-{{ row.id }}">überschreiben</label>
+                            </div>
+
+                            <button class="btn btn-primary btn-sm" type="submit">Speichern</button>
+                        </form>
+                        <div class="muted" style="margin-top:.25rem;">
+                            Tipp: „auch Termine“ aktualisiert alle künftigen Termine, „überschreiben“ ersetzt bereits zugewiesene Instruktoren.
+                        </div>
+                    </td>
+                </tr>
+            {% else %}
+                <tr><td colspan="6">Keine Kurse gefunden.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+{% endblock %}
+

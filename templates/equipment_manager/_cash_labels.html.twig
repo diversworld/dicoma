@@ -3,5 +3,5 @@
 {% endmacro %}
 
 {% macro fill(charge) %}
-    {{ (charge.log ? 'Einzelfüllung #%id%' : 'Viererfüllung #%id%')|trans({'%id%': charge.log ? charge.log.id : charge.batch.id}) }}
+    {{ (charge.log ? 'Einzelfüllung #%id%' : 'Füllvorgang (mehrere Flaschen) #%id%')|trans({'%id%': charge.log ? charge.log.id : charge.batch.id}) }}
 {% endmacro %}

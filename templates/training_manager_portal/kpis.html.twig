@@ -1,0 +1,79 @@
+{% extends 'training_manager_portal/layout.html.twig' %}
+
+{% block training_manager_body %}
+<h1>KPIs Ausbildung</h1>
+<p class="muted">Jahresauswertung für laufende und vergangene Jahre (Termine, Stunden, Teilnahmen).</p>
+
+<div class="tmp-card">
+    <form class="tmp-form" method="get" action="{{ path('training_manager_portal_kpis') }}">
+        <label for="kpi-year" class="form-label mb-0">Jahr</label>
+        <select id="kpi-year" name="year" class="form-select form-select-sm" onchange="this.form.submit()">
+            {% for year in years %}
+                <option value="{{ year }}"{{ year == selectedYear ? ' selected' : '' }}>{{ year }}</option>
+            {% endfor %}
+        </select>
+        <noscript><button class="btn btn-primary btn-sm" type="submit">Anzeigen</button></noscript>
+    </form>
+
+    {% if selected %}
+        <hr>
+        <div class="tmp-grid">
+            <div class="tmp-metric">
+                <div class="tmp-metric__value">{{ selected.courses }}</div>
+                <p class="tmp-metric__label">Kurse</p>
+            </div>
+            <div class="tmp-metric">
+                <div class="tmp-metric__value">{{ selected.appointments }}</div>
+                <p class="tmp-metric__label">Termine</p>
+            </div>
+            <div class="tmp-metric">
+                <div class="tmp-metric__value">{{ selected.hours|number_format(1, ',', '.') }}</div>
+                <p class="tmp-metric__label">Stunden (Summe)</p>
+            </div>
+            <div class="tmp-metric">
+                <div class="tmp-metric__value">{{ selected.participants }}</div>
+                <p class="tmp-metric__label">Teilnahmen</p>
+            </div>
+            <div class="tmp-metric">
+                <div class="tmp-metric__value">{{ selected.passed }}</div>
+                <p class="tmp-metric__label">Bestanden</p>
+            </div>
+        </div>
+
+        <div style="margin-top:1rem" class="table-wrap">
+            <table>
+                <thead>
+                <tr>
+                    <th>Jahr</th>
+                    <th>Kurse</th>
+                    <th>Termine</th>
+                    <th>Std.</th>
+                    <th>Teiln.</th>
+                    <th>Bestanden</th>
+                    <th>Nicht bestanden</th>
+                    <th>Abgebrochen</th>
+                </tr>
+                </thead>
+                <tbody>
+                {% for year, row in kpisByYear %}
+                    <tr>
+                        <td>{{ year }}</td>
+                        <td>{{ row.courses }}</td>
+                        <td>{{ row.appointments }}</td>
+                        <td>{{ row.hours|number_format(1, ',', '.') }}</td>
+                        <td>{{ row.participants }}</td>
+                        <td>{{ row.passed }}</td>
+                        <td>{{ row.failed }}</td>
+                        <td>{{ row.cancelled }}</td>
+                    </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    {% else %}
+        <p>Keine KPI-Daten gefunden.</p>
+    {% endif %}
+</div>
+
+{% endblock %}
+

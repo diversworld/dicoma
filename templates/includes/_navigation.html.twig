@@ -26,7 +26,7 @@
             {# CMS-Seiten im Hauptmenue bewusst gebuendelt (statt viele Einzelpunkte). #}
             {% if publicMenu.pages|length %}
                 <li class="nav-item dropdown">
-                    <button class="nav-link dropdown-toggle btn" type="button" id="frontendPagesMenu" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">{{ 'Infos'|trans }}</button>
+                    <button class="nav-link dropdown-toggle btn" type="button" id="frontendPagesMenu" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">{{ 'Seiten'|trans }}</button>
                     <ul class="dropdown-menu" aria-labelledby="frontendPagesMenu">
                         {% for page in publicMenu.pages %}
                             {% set active = current_route == page.route and app.request.attributes.get('id') == page.parameters.id %}

@@ -3,8 +3,8 @@
 {% block body %}
 <main class="container py-4 dw-max-width-1150px" >
 	{% if is_granted('ROLE_EQUIPMENT_MANAGER') %}<a href="{{ path('equipment_manager_dashboard') }}">← {{ 'Gerätewartportal'|trans }}</a>{% else %}<a href="{{ path('app_portal', {'_locale': app.request.locale}) }}">← {{ 'Mein Bereich'|trans }}</a>{% endif %}
-	<h1 class="h2 mt-3">{{ 'Kompressor – Füllabende und Viererfüllungen'|trans }}</h1>
-	<p class="text-muted">{{ 'Anlagen- und Filterstatus einmal vor dem Füllabend prüfen. Jede Viererfüllung hat einen gemeinsamen Enddruck; die angeschlossenen Flaschen werden einzeln zugeordnet. Nur Atemluft.'|trans }}</p>
+	<h1 class="h2 mt-3">{{ 'Kompressor – Füllabende'|trans }}</h1>
+	<p class="text-muted">{{ 'Anlagen- und Filterstatus einmal vor dem Füllabend prüfen. Jeder Füllvorgang hat einen gemeinsamen Enddruck; die angeschlossenen Flaschen werden einzeln zugeordnet. Nur Atemluft.'|trans }}</p>
 	{% for type in ['success','danger'] %}
 		{% for msg in app.flashes(type) %}
 			<div class="alert alert-{{ type == 'danger' ? 'danger' : 'success' }}">
@@ -20,7 +20,10 @@
 				<p>{{ selected.notes }}</p>
 			{% endif %}
 			{% if not selected.closedAt %}
-				<h3 class="h6" id="naechste-fuellung">{{ 'Nächste Viererfüllung dokumentieren'|trans }}</h3><p>{{ 'Beliebig viele Füllvorgänge pro Abend, maximal vier Flaschen gleichzeitig.'|trans }}</p>
+				{% set fillStations = selected.fillingStations ?? 4 %}
+				{% set colClass = fillStations <= 2 ? 'col-md-6' : (fillStations == 3 ? 'col-md-4' : (fillStations == 4 ? 'col-md-3' : 'col-md-2')) %}
+				<h3 class="h6" id="naechste-fuellung">{{ 'Nächsten Füllvorgang dokumentieren'|trans }}</h3>
+				<p>{{ 'Beliebig viele Füllvorgänge pro Abend.'|trans }} {{ 'Maximal'|trans }} {{ fillStations }} {{ 'Flaschen gleichzeitig (Füllleiste).'|trans }}</p>
 				<form method="post" class="g-3" data-fee-calculator data-price-cents="{{ equipment_manager_club().compressorFillPricePerBarLiterCents ?? '' }}" onsubmit="return confirm({{ 'Alle aufgeführten Flaschen wurden tatsächlich auf den angegebenen Druck gefüllt?'|trans|json_encode|e('html_attr') }})">
 				<div class="row">
 					<input type="hidden" name="action" value="batch">
@@ -32,8 +35,8 @@
 					</div>
 				</div>
 					<div class="row">
-						{% for i in 1..4 %}
-							<div class="col-md-3">
+						{% for i in 1..fillStations %}
+							<div class="{{ colClass }}">
 								<label class="form-label">{{ 'Flasche'|trans }} {{ i }}</label>
 								<input class="form-control mb-1" name="cylinder_{{ i }}" maxlength="100" placeholder="{{ 'Kennung / Vereinsnummer'|trans }}">
 								<label class="form-label small">{{ 'Flaschengröße (Liter)'|trans }}</label>
@@ -76,7 +79,7 @@
 						<label class="form-check-label" for="cylinder_check">{{ 'Kennzeichnung, Prüffrist, Zustand und zulässigen Fülldruck aller angeschlossenen Flaschen kontrolliert'|trans }}</label>
 					</div>
 					<div class="col-12">
-						<button class="btn btn-primary">{{ 'Füllvorgang speichern und nächste Vierergruppe erfassen'|trans }}</button>
+					<button class="btn btn-primary">{{ 'Füllvorgang speichern und nächsten erfassen'|trans }}</button>
 					</div>
 				</form>
 				<hr>
@@ -157,10 +160,23 @@
 		<form method="post" class="row g-3" onsubmit="return confirm({{ 'Anlagenkontrolle abgeschlossen und Füllabend freigeben?'|trans|json_encode|e('html_attr') }})">
 			<input type="hidden" name="action" value="open">
 			<input type="hidden" name="_token" value="{{ csrf_token('compressor_evening_open_' ~ equipment_manager_club().id) }}">
-			<div class="col-md-6">
-				<label class="form-label">{{ 'Kompressor / Anlagenkennung'|trans }}</label>
-				<input class="form-control" name="compressor" maxlength="100" required>
-			</div>
+			{% if compressorConfigs|default([])|length %}
+				<div class="col-md-6">
+					<label class="form-label">{{ 'Kompressor'|trans }}</label>
+					<select class="form-select" name="compressor_config" required>
+						<option value="">— {{ 'Kompressor auswählen'|trans }} —</option>
+						{% for cfg in compressorConfigs %}
+							<option value="{{ cfg.id }}">{{ cfg.name }} ({{ cfg.fillingStations }}× {{ 'Füllleiste'|trans }})</option>
+						{% endfor %}
+					</select>
+					<div class="text-muted small">{{ 'Die maximale Anzahl gleichzeitig befüllbarer Flaschen wird daraus automatisch gesetzt.'|trans }}</div>
+				</div>
+			{% else %}
+				<div class="col-md-6">
+					<label class="form-label">{{ 'Kompressor / Anlagenkennung'|trans }}</label>
+					<input class="form-control" name="compressor" maxlength="100" required>
+				</div>
+			{% endif %}
 			<div class="col-md-6">
 				<label class="form-label">{{ 'Betriebsstunden'|trans }}</label>
 				<input class="form-control" name="hours" placeholder="{{ 'z. B. 123,4'|trans }}" required>
@@ -242,7 +258,7 @@
 	</section>
 	<div class="d-flex justify-content-between">
 		<h2 class="h5">{{ 'Letzte Füllabende'|trans }}</h2>
-		<a href="{{ path('equipment_manager_compressor_evenings_csv') }}">{{ 'CSV der Viererfüllungen'|trans }}</a>
+		<a href="{{ path('equipment_manager_compressor_evenings_csv') }}">{{ 'CSV der Füllvorgänge'|trans }}</a>
 	</div>
 	<table class="table table-sm">
 		<thead>

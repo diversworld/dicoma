@@ -149,6 +149,13 @@ final class PortalNavigation
                 ['label' => 'Meine Aufgaben', 'route' => 'instructor_portal_tasks'],
             ];
         }
+        if ($hasClub && $this->security->isGranted(User::ROLE_TRAINING_MANAGER)) {
+            $roles['Ausbildungsleitung'] = [
+                ['label' => 'Dashboard', 'route' => 'training_manager_portal_dashboard'],
+                ['label' => 'Kurse & Zuweisungen', 'route' => 'training_manager_portal_courses'],
+                ['label' => 'KPIs', 'route' => 'training_manager_portal_kpis'],
+            ];
+        }
         if ($hasClub && $this->security->isGranted(User::ROLE_EQUIPMENT_MANAGER)) {
             $roles['Gerätewart'] = [
                 ['label' => 'Übersicht', 'route' => 'equipment_manager_dashboard'],

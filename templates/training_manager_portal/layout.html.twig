@@ -1,0 +1,26 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}DICOMA · Ausbildungsleitung{% endblock %}
+
+{% block hero %}{% endblock %}
+
+{% block stylesheets %}{{ parent() }}
+<link rel="stylesheet" href="{{ asset('css/pages/training-manager-portal-layout.css') }}">
+{% endblock %}
+
+{% block body %}
+<main class="container py-4 training-manager-portal">
+    {% for type, messages in app.flashes %}
+        {% for message in messages %}<div class="alert alert-{{ type }}" role="status">{{ message }}</div>{% endfor %}
+    {% endfor %}
+
+    <div class="tmp-nav" aria-label="Ausbildungsleitung Navigation">
+        <a href="{{ path('training_manager_portal_dashboard') }}"{{ app.request.attributes.get('_route') == 'training_manager_portal_dashboard' ? ' aria-current="page"' : '' }}>Dashboard</a>
+        <a href="{{ path('training_manager_portal_courses') }}"{{ app.request.attributes.get('_route') starts with 'training_manager_portal_course' or app.request.attributes.get('_route') == 'training_manager_portal_courses' ? ' aria-current="page"' : '' }}>Kurse & Zuweisungen</a>
+        <a href="{{ path('training_manager_portal_kpis') }}"{{ app.request.attributes.get('_route') == 'training_manager_portal_kpis' ? ' aria-current="page"' : '' }}>KPIs</a>
+    </div>
+
+    {% block training_manager_body %}{% endblock %}
+</main>
+{% endblock %}
+

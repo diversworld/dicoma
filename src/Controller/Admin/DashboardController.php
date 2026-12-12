@@ -1154,6 +1154,8 @@ class DashboardController extends AbstractDashboardController
                         ->setPermission('ROLE_SUPER_ADMIN'),
                     MenuItem::linkTo(EquipmentBookingCrudController::class, 'Reservierungen', 'fa fa-layer-group')
                         ->setPermission('ROLE_SUPER_ADMIN'),
+                    MenuItem::linkTo(CompressorConfigurationCrudController::class, 'Kompressoren (Füllleisten)', 'fa fa-screwdriver-wrench')
+                        ->setPermission('ROLE_SUPER_ADMIN'),
             ]),
 
             MenuItem::subMenu('Flaschenprüfungen (TÜV)', 'fa fa-clipboard-check')
