@@ -23,52 +23,52 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 #[IsGranted('ROLE_SUPER_ADMIN')]
 final class CompressorConfigurationCrudController extends AbstractCrudController
 {
-    public function __construct(private readonly AdminClubContext ) {}
+    public function __construct(private readonly AdminClubContext $clubContext) {}
 
     public static function getEntityFqcn(): string
     {
         return CompressorConfiguration::class;
     }
 
-    public function configureCrud(Crud ): Crud
+    public function configureCrud(Crud $crud): Crud
     {
-        return 
+        return $crud
             ->setEntityLabelInSingular('Kompressor')
             ->setEntityLabelInPlural('Kompressoren')
             ->setDefaultSort(['name' => 'ASC'])
-            ->setFormOptions(['csrf_token_id' => 'compressor_configuration_'.->club()->getId()]);
+            ->setFormOptions(['csrf_token_id' => 'compressor_configuration_'.$this->club()->getId()]);
     }
 
-    public function createEntity(string ): CompressorConfiguration
+    public function createEntity(string $entityFqcn): CompressorConfiguration
     {
-         = new CompressorConfiguration();
-        ->setClub(->club());
-        return ;
+        $configuration = new CompressorConfiguration();
+        $configuration->setClub($this->club());
+        return $configuration;
     }
 
-    public function createIndexQueryBuilder(SearchDto , EntityDto , FieldCollection , FilterCollection ): QueryBuilder
+    public function createIndexQueryBuilder(SearchDto $searchDto, EntityDto $entityDto, FieldCollection $fields, FilterCollection $filters): QueryBuilder
     {
-        return parent::createIndexQueryBuilder(, , , )
+        return parent::createIndexQueryBuilder($searchDto, $entityDto, $fields, $filters)
             ->andWhere('entity.club = :club')
-            ->setParameter('club', ->club());
+            ->setParameter('club', $this->club());
     }
 
-    public function persistEntity(EntityManagerInterface , ): void
+    public function persistEntity(EntityManagerInterface $entityManager, $entityInstance): void
     {
-        ->assertClub();
-        parent::persistEntity(, );
+        $this->assertClub($entityInstance);
+        parent::persistEntity($entityManager, $entityInstance);
     }
 
-    public function updateEntity(EntityManagerInterface , ): void
+    public function updateEntity(EntityManagerInterface $entityManager, $entityInstance): void
     {
-        ->assertClub();
-        parent::updateEntity(, );
+        $this->assertClub($entityInstance);
+        parent::updateEntity($entityManager, $entityInstance);
     }
 
-    public function configureFields(string ): iterable
+    public function configureFields(string $pageName): iterable
     {
         yield AssociationField::new('club', 'Verein')
-            ->setFormTypeOption('choices', [->club()])
+            ->setFormTypeOption('choices', [$this->club()])
             ->setFormTypeOption('disabled', true)
             ->setRequired(true);
 
@@ -82,18 +82,18 @@ final class CompressorConfigurationCrudController extends AbstractCrudController
 
     private function club(): Club
     {
-        return ->clubContext->getClub()
-            ?? throw ->createAccessDeniedException('Bitte zuerst einen Verein auswählen.');
+        return $this->clubContext->getClub()
+            ?? throw $this->createAccessDeniedException('Bitte zuerst einen Verein auswählen.');
     }
 
-    private function assertClub(mixed ): void
+    private function assertClub(mixed $entityInstance): void
     {
-        if (! instanceof CompressorConfiguration) {
+        if (!$entityInstance instanceof CompressorConfiguration) {
             throw new \InvalidArgumentException('Ungültige Kompressor-Konfiguration.');
         }
 
-        if (->getClub()->getId() !== ->club()->getId()) {
-            throw ->createAccessDeniedException('Kompressor-Konfiguration gehört nicht zum ausgewählten Verein.');
+        if ($entityInstance->getClub()->getId() !== $this->club()->getId()) {
+            throw $this->createAccessDeniedException('Kompressor-Konfiguration gehört nicht zum ausgewählten Verein.');
         }
     }
 }
