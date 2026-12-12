@@ -1,0 +1,116 @@
+:is(.cms-content, body.mce-content-body),
+:is(.cms-content, body.mce-content-body) :where(h1, h2, h3, h4, p, ul, ol) {
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+
+:is(.cms-content, body.mce-content-body) {
+  line-height: 1.55;
+}
+
+.cms-content {
+  color: #111827;
+}
+
+:is(.cms-content, body.mce-content-body) h2 {
+  margin: 1.25rem 0 0.5rem;
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+
+:is(.cms-content, body.mce-content-body) h3 {
+  margin: 1rem 0 0.35rem;
+  font-size: 1.125rem;
+  font-weight: 700;
+}
+
+:is(.cms-content, body.mce-content-body) p {
+  margin: 0.5rem 0;
+}
+
+:is(.cms-content, body.mce-content-body) ul,
+:is(.cms-content, body.mce-content-body) ol {
+  margin: 0.5rem 0 0.5rem 1.25rem;
+}
+
+:is(.cms-content, body.mce-content-body) a {
+  color: #0b4dbb;
+}
+
+:is(.cms-content, body.mce-content-body) a.btn {
+  display: inline-block;
+  padding: 0.5rem 0.85rem;
+  border-radius: 0.4rem;
+  text-decoration: none;
+  font-weight: 600;
+}
+
+:is(.cms-content, body.mce-content-body) a.btn.btn-main {
+  background: #0b4dbb;
+  color: #fff;
+}
+
+:is(.cms-content, body.mce-content-body) a.btn.btn-transparent.btn-solid-border {
+  background: transparent;
+  border: 1px solid #0b4dbb;
+  color: #0b4dbb;
+}
+
+:is(.cms-content, body.mce-content-body) .alert {
+  margin: 0.75rem 0;
+  padding: 0.75rem 0.9rem;
+  border-radius: 0.5rem;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+}
+
+:is(.cms-content, body.mce-content-body) .alert.alert-info {
+  background: rgba(59, 130, 246, 0.12);
+}
+
+:is(.cms-content, body.mce-content-body) .alert.alert-warning {
+  background: rgba(245, 158, 11, 0.12);
+}
+
+:is(.cms-content, body.mce-content-body) .alert.alert-success {
+  background: rgba(16, 185, 129, 0.12);
+}
+
+:is(.cms-content, body.mce-content-body) .cms-hero {
+  margin: 0.75rem 0 1rem;
+  padding: 1rem;
+  border-radius: 0.75rem;
+  background: rgba(15, 23, 42, 0.04);
+  border: 1px solid rgba(0, 0, 0, 0.08);
+}
+
+:is(.cms-content, body.mce-content-body) .cms-hero h2 {
+  margin-top: 0;
+}
+
+@media (prefers-color-scheme: dark) {
+  .cms-content {
+    color: rgba(255, 255, 255, 0.92);
+  }
+
+  :is(.cms-content, body.mce-content-body) a {
+    color: #7ab7ff;
+  }
+
+  :is(.cms-content, body.mce-content-body) a.btn.btn-main {
+    background: #2563eb;
+  }
+
+  :is(.cms-content, body.mce-content-body) a.btn.btn-transparent.btn-solid-border {
+    border-color: #7ab7ff;
+    color: #7ab7ff;
+  }
+
+  :is(.cms-content, body.mce-content-body) .alert {
+    border-color: rgba(255, 255, 255, 0.16);
+  }
+
+  :is(.cms-content, body.mce-content-body) .cms-hero {
+    background: rgba(255, 255, 255, 0.06);
+    border-color: rgba(255, 255, 255, 0.12);
+  }
+}
+

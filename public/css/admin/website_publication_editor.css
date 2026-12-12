@@ -14,5 +14,23 @@
 
 .cms-preview__body {
   padding: 0.75rem;
+  background: #fff;
+}
+
+@media (prefers-color-scheme: dark) {
+  .cms-preview {
+    border-color: rgba(255, 255, 255, 0.18);
+    background: rgba(17, 24, 39, 0.55);
+  }
+
+  .cms-preview__header {
+    border-bottom-color: rgba(255, 255, 255, 0.18);
+    background: rgba(255, 255, 255, 0.06);
+    color: rgba(255, 255, 255, 0.9);
+  }
+
+  .cms-preview__body {
+    background: transparent;
+  }
 }
 

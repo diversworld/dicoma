@@ -23,7 +23,7 @@
     previewContainer.className = "cms-preview";
     previewContainer.innerHTML =
       '<div class="cms-preview__header">Vorschau (wie auf der Website)</div>' +
-      '<div class="cms-preview__body" aria-live="polite"></div>';
+      '<div class="cms-preview__body cms-content" aria-live="polite"></div>';
 
     const previewBody = previewContainer.querySelector(".cms-preview__body");
     textarea.insertAdjacentElement("afterend", previewContainer);
@@ -72,6 +72,94 @@
         return;
       }
 
+      const placeholderText = "Text …";
+
+      const blockLibrary = [
+        {
+          label: "Hero / CTA",
+          items: [
+            {
+              label: "Hero (Titel + Text + Button)",
+              html:
+                `<div class="cms-hero" role="region"><h2>Überschrift</h2><p>${placeholderText}</p><p><a class="btn btn-main" href="#">Call-to-Action</a></p></div>`,
+            },
+            {
+              label: "CTA Button (primär)",
+              html: '<p><a class="btn btn-main" href="#">Button-Text</a></p>',
+            },
+            {
+              label: "CTA Button (Outline)",
+              html: '<p><a class="btn btn-transparent btn-solid-border" href="#">Button-Text</a></p>',
+            },
+          ],
+        },
+        {
+          label: "Infobox",
+          items: [
+            {
+              label: "Hinweisbox (Info)",
+              html:
+                `<div class="alert alert-info" role="note"><strong>Hinweis:</strong> ${placeholderText}</div>`,
+            },
+            {
+              label: "Hinweisbox (Warnung)",
+              html:
+                `<div class="alert alert-warning" role="note"><strong>Wichtig:</strong> ${placeholderText}</div>`,
+            },
+            {
+              label: "Hinweisbox (Erfolg)",
+              html:
+                `<div class="alert alert-success" role="note"><strong>Tipp:</strong> ${placeholderText}</div>`,
+            },
+          ],
+        },
+        {
+          label: "FAQ",
+          items: [
+            {
+              label: "FAQ (3 Fragen)",
+              html:
+                `<div class="cms-faq" role="region"><h2>FAQ</h2><h3>Frage 1</h3><p>${placeholderText}</p><h3>Frage 2</h3><p>${placeholderText}</p><h3>Frage 3</h3><p>${placeholderText}</p></div>`,
+            },
+            {
+              label: "FAQ Frage + Antwort",
+              html: `<h3>Frage</h3><p>${placeholderText}</p>`,
+            },
+          ],
+        },
+        {
+          label: "Download",
+          items: [
+            {
+              label: "Download Button",
+              html: '<p><a class="btn btn-main" href="#">Download</a></p>',
+            },
+            {
+              label: "Downloads (Liste, mit Typ/Größe)",
+              html:
+                `<h2>Downloads</h2><ul><li><a href="#">Datei 1</a> (PDF, 1,2 MB)</li><li><a href="#">Datei 2</a> (DOCX, 320 KB)</li><li><a href="#">Datei 3</a> (ZIP, 5,6 MB)</li></ul>`,
+            },
+          ],
+        },
+        {
+          label: "Grundbausteine",
+          items: [
+            {
+              label: "Abschnitt (Titel + Text)",
+              html: `<h2>Überschrift</h2><p>${placeholderText}</p>`,
+            },
+            {
+              label: "Abschnittstitel",
+              html: "<h2>Abschnittstitel</h2>",
+            },
+            {
+              label: "Liste",
+              html: "<ul><li>Punkt</li><li>Punkt</li></ul>",
+            },
+          ],
+        },
+      ];
+
       window.tinymce.init({
         selector,
         license_key: "gpl",
@@ -80,6 +168,8 @@
           editorLocale !== "en" ? `/js/tinymce/langs/${editorLocale}.js` : undefined,
         plugins: "lists link table autoresize code",
         menubar: false,
+        skin: "oxide-dark",
+        content_css: ["dark", "/css/admin/website_publication_content.css"],
         toolbar:
           "undo redo | cmsblocks | blocks | bold italic underline | bullist numlist | link table | removeformat | code",
         branding: false,
@@ -88,7 +178,7 @@
         height: 520,
         toolbar_mode: "sliding",
         content_style:
-          "body{font-family:system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;font-size:16px} a.btn{display:inline-block;padding:.5rem .75rem;border-radius:.25rem;text-decoration:none}",
+          "body{font-family:system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;font-size:16px}",
         style_formats: [
           {
             title: "Buttons",
@@ -110,45 +200,18 @@
           editor.ui.registry.addMenuButton("cmsblocks", {
             text: "Inhaltsblöcke",
             fetch: (callback) => {
-              callback([
-                {
-                  type: "menuitem",
-                  text: "Abschnitt (Titel + Text)",
-                  onAction: () => editor.insertContent("<h2>Überschrift</h2><p>Text…</p>"),
-                },
-                {
-                  type: "menuitem",
-                  text: "Abschnittstitel",
-                  onAction: () => editor.insertContent("<h2>Abschnittstitel</h2>"),
-                },
-                {
-                  type: "menuitem",
-                  text: "Liste",
-                  onAction: () => editor.insertContent("<ul><li>Punkt</li><li>Punkt</li></ul>"),
-                },
-                {
-                  type: "menuitem",
-                  text: "Hinweisbox",
-                  onAction: () =>
-                    editor.insertContent(
-                      '<div class="alert alert-info" role="note"><strong>Hinweis:</strong> Text…</div>',
-                    ),
-                },
-                {
-                  type: "menuitem",
-                  text: "Button (primär)",
-                  onAction: () =>
-                    editor.insertContent('<p><a class="btn btn-main" href="#">Button-Text</a></p>'),
-                },
-                {
-                  type: "menuitem",
-                  text: "Button (Outline)",
-                  onAction: () =>
-                    editor.insertContent(
-                      '<p><a class="btn btn-transparent btn-solid-border" href="#">Button-Text</a></p>',
-                    ),
-                },
-              ]);
+              callback(
+                blockLibrary.map((group) => ({
+                  type: "nestedmenuitem",
+                  text: group.label,
+                  getSubmenuItems: () =>
+                    group.items.map((item) => ({
+                      type: "menuitem",
+                      text: item.label,
+                      onAction: () => editor.insertContent(item.html),
+                    })),
+                })),
+              );
             },
           });
 
