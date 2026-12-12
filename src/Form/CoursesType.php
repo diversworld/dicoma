@@ -43,8 +43,9 @@ class CoursesType extends AbstractType
                 'label' => 'Kursbeschreibung',
                 'attr' => [
                     'placeholder' => 'Beschreibung der Kursinhalte',
-                    'class' =>'form-control tinymce',
-                    'novalidate' => 'novalidate'
+                    'class' =>'form-control',
+                    'rows' => 6,
+                    'data-plain-text' => 'true',
                 ]
             ])
             ->add('requirements', TextareaType::class,[
@@ -52,8 +53,9 @@ class CoursesType extends AbstractType
                 'label' => 'Voraussetzungen',
                 'attr' => [
                     'placeholder' => 'Beschreibung der Voraussetzungen',
-                    'class' =>'form-control tinymce',
-                    'novalidate' => 'novalidate'
+                    'class' =>'form-control',
+                    'rows' => 6,
+                    'data-plain-text' => 'true',
                 ]
             ])
             ->add('category', ChoiceType::class,[
@@ -76,8 +78,9 @@ class CoursesType extends AbstractType
                 'label' => 'Bemerkungen',
                 'attr' => [
                     'placeholder' => 'Bemerkungen zum Kurs',
-                    'class' =>'form-control tinymce',
-                    'novalidate' => 'novalidate'
+                    'class' =>'form-control',
+                    'rows' => 5,
+                    'data-plain-text' => 'true',
                 ]
             ])
             ->add('requiredEquipment', TextareaType::class, ['required' => false, 'label' => 'Benötigte Ausrüstung'])

@@ -8,22 +8,15 @@
                     <ul>
                         <li><a href="{{ path('website_imprint') }}">{{ 'Impressum'|trans }}</a></li>
                         <li><a href="{{ path('website_privacy') }}">{{ 'Datenschutzerklärung'|trans }}</a></li>
-                        <li><a href="{{ path(publicMenu.home.route) }}">{{ publicMenu.home.label|trans }}</a></li>
-                        {% for links in publicMenu.groups %}
-                            {% for item in links %}
-                                <li><a href="{{ path(item.route) }}">{{ item.label|trans }}</a></li>
-                            {% endfor %}
-                        {% endfor %}
-                        {% for page in publicMenu.pages %}
-                            <li><a href="{{ path(page.route, page.parameters) }}">{{ page.label }}</a></li>
-                        {% endfor %}
+                        <li><a href="{{ path('website_contact') }}">{{ 'Kontakt'|trans }}</a></li>
+                        <li><a href="{{ path('website_articles') }}">{{ 'Aktuelles'|trans }}</a></li>
+                        <li><a href="{{ path('website_events') }}">{{ 'Veranstaltungen'|trans }}</a></li>
+                        <li><a href="{{ path('app_courses_index') }}">{{ 'Kursangebot'|trans }}</a></li>
+                        <li><a href="{{ path('website_divisions') }}">{{ 'Sparten'|trans }}</a></li>
+                        <li><a href="{{ path('website_pages') }}">{{ 'Weitere Seiten'|trans }}</a></li>
                     </ul>
                 </div>
-                <p class="copyright mb-0">Copyright <script>document.write(new Date().getFullYear())</script> &copy; Designed & Developed by <a
-                            href="http://www.themefisher.com">Themefisher</a>. All rights reserved.
-                    <br> Get More <a href="https://themefisher.com/free-bootstrap-templates/">Free Bootstrap
-                        Templates</a>
-                </p>
+                <p class="copyright mb-0">&copy; <script>document.write(new Date().getFullYear())</script> DICOMA</p>
             </div>
         </div>
     </div>

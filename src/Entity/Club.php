@@ -66,6 +66,9 @@ class Club
     #[ORM\Column]
     private bool $active = true;
 
+    #[ORM\Column(nullable: true)]
+    private ?int $compressorFillPricePerBarLiterCents = null;
+
     #[ORM\Column]
     private \DateTimeImmutable $createdAt;
 
@@ -283,6 +286,20 @@ class Club
     public function setActive(bool $active): static
     {
         $this->active = $active;
+
+        return $this;
+    }
+
+    public function getCompressorFillPricePerBarLiterCents(): ?int
+    {
+        return $this->compressorFillPricePerBarLiterCents;
+    }
+
+    public function setCompressorFillPricePerBarLiterCents(?int $compressorFillPricePerBarLiterCents): static
+    {
+        $this->compressorFillPricePerBarLiterCents = $compressorFillPricePerBarLiterCents !== null
+            ? max(0, $compressorFillPricePerBarLiterCents)
+            : null;
 
         return $this;
     }

@@ -10,11 +10,11 @@
   {% set openOrders = orders|filter(o => o.status == 'open') %}
   {% if openOrders|length == 0 %}
     <h2>{{ 'Wartungsauftrag eröffnen'|trans }}</h2>
-    <form method="post" novalidate onsubmit="if (window.tinymce) { tinymce.triggerSave(); }" action="{{ path('equipment_manager_maintenance_submit', {id: tank.id}) }}">
+    <form method="post" novalidate action="{{ path('equipment_manager_maintenance_submit', {id: tank.id}) }}">
       <input type="hidden" name="_token" value="{{ csrf_token('equipment_maintenance_' ~ tank.id) }}">
       <input type="hidden" name="operation" value="open">
       <div class="form-group"><label for="description">{{ 'Beschreibung (10–2000 Zeichen)'|trans }}</label>
-      <textarea id="description" name="description" class="form-control"></textarea></div>
+      <textarea id="description" name="description" class="form-control" rows="6" data-plain-text="true"></textarea></div>
       <button class="btn btn-warning" type="submit">{{ 'Eröffnen und Flasche sperren'|trans }}</button>
     </form>
   {% else %}<p class="alert alert-warning">{{ 'Es besteht bereits ein offener Wartungsauftrag.'|trans }}</p>{% endif %}
@@ -26,11 +26,11 @@
       <td>{{ (order.status == 'open' ? 'Offen' : 'Abgeschlossen')|trans }}</td>
       <td>{% if order.closedAt %}{{ order.closedAt|date('d.m.Y H:i') }} · {{ order.closedBy }} · {{ order.resolution }}{% else %}—{% endif %}</td>
       <td>{% if order.status == 'open' %}
-        <form method="post" novalidate onsubmit="if (window.tinymce) { tinymce.triggerSave(); }" action="{{ path('equipment_manager_maintenance_submit', {id: tank.id}) }}">
+        <form method="post" novalidate action="{{ path('equipment_manager_maintenance_submit', {id: tank.id}) }}">
           <input type="hidden" name="_token" value="{{ csrf_token('equipment_maintenance_' ~ tank.id) }}">
           <input type="hidden" name="operation" value="close"><input type="hidden" name="order_id" value="{{ order.id }}">
           <label for="resolution_{{ order.id }}">{{ 'Abschlussbericht'|trans }}</label>
-          <textarea id="resolution_{{ order.id }}" name="resolution" class="form-control"></textarea>
+          <textarea id="resolution_{{ order.id }}" name="resolution" class="form-control" rows="4" data-plain-text="true"></textarea>
           <button type="submit" class="btn btn-primary mt-2">{{ 'Auftrag abschließen'|trans }}</button>
         </form>
       {% else %}—{% endif %}</td>

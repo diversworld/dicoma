@@ -55,7 +55,20 @@ class WebsitePublication
     public function getSummary(): string { return $this->summary; }
     public function setSummary(?string $value): void { $this->summary = trim($value ?? ''); }
     public function getBody(): string { return $this->body; }
-    public function setBody(?string $value): void { $this->body = trim($value ?? ''); }
+    public function setBody(?string $value): void
+    {
+        $content = trim($value ?? '');
+
+        // CMS: Alte Inhalte waren reiner Text (mit Zeilenumbruechen). Neue Inhalte
+        // duerfen HTML aus dem Editor enthalten. Wenn kein HTML erkennbar ist,
+        // speichern wir den Text als sicheres HTML mit <br>.
+        $looksLikeHtml = $content !== '' && preg_match('/<\s*\w+(\s+[^>]*)?>/u', $content) === 1;
+        if ($content !== '' && !$looksLikeHtml) {
+            $content = nl2br(htmlspecialchars($content, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'));
+        }
+
+        $this->body = $content;
+    }
     public function isPublished(): bool { return $this->published; }
     public function setPublished(bool $value): void { $this->published = $value; }
     public function getPublishAt(): ?\DateTimeImmutable { return $this->publishAt; }

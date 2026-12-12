@@ -77,7 +77,8 @@ class TankType extends AbstractType
                 'label' => 'Bemerkungen',
                 'attr' => [
                     'class' => 'form-control',
-                    'id' => 'tinymce'
+                    'rows' => 5,
+                    'data-plain-text' => 'true',
                 ],
                 'required' => false,
             ])

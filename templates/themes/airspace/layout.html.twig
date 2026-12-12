@@ -14,23 +14,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
     <meta name="author" content="Eckhard becker">
     <meta name="theme-name" content="airspace">
-    <meta name="generator" content="Themefisher Airspace Template v1.0">
     <!-- Favicon -->
     <link rel="shortcut icon" type="image/x-icon" href="{{ asset('images/favicon.ico') }}" />
 
-    <!-- Place the first <script> tag in your HTML's <head> -->
-    <script src="{{ asset('js/tinymce/tinymce.min.js') }}" referrerpolicy="origin"></script>
-    {% set editorLocale = {'de': 'de', 'fr': 'fr_FR', 'es': 'es'}[app.request.locale]|default('en') %}
-    <script>
-      tinymce.init({
-          selector: 'textarea:not([data-plain-text])',
-          language: {{ editorLocale|json_encode(15)|raw }},
-          {% if editorLocale != 'en' %}
-          language_url: {{ asset('js/tinymce/langs/' ~ editorLocale ~ '.js')|json_encode(15)|raw }},
-          {% endif %}
-          convert_unsafe_embeds : false
-      });
-    </script>
+    {#
+      UX: Keine globale WYSIWYG-Initialisierung im Frontend.
+      Rich-Text wird (falls benoetigt) gezielt im Backend/CMS gelöst.
+    #}
     {% include 'themes/_assets.html.twig' %}
     {% block stylesheets %}{% endblock %}
 </head>
@@ -66,18 +56,6 @@
             <script src="{{ asset('themes/airspace/plugins/SyoTimer/jquery.syotimer.min.js') }}"></script>
             <script src="{{ asset('themes/airspace/plugins/google-map/map.js') }}"></script>
             <script src="{{ asset('themes/airspace/js/script.js') }}"></script>
-
-            <!-- Place the following <script> tags before the closing </body> tag -->
-            <script>
-                const form = document.querySelector('form');
-                if (form) {
-                    form.addEventListener('submit', function() {
-                        if (window.tinymce && typeof window.tinymce.triggerSave === 'function') {
-                            window.tinymce.triggerSave();
-                        }
-                    });
-                }
-            </script>
         {% endblock %}
     </body>
 </html>

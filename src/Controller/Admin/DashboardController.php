@@ -1207,30 +1207,50 @@ class DashboardController extends AbstractDashboardController
 			
 			MenuItem::subMenu('Einstellungen','fa fa-gear')
                 ->setSubItems([
+                    MenuItem::section('Verein'),
                     MenuItem::linkTo(ClubCrudController::class, 'Vereinsdaten', 'fa fa-building')
                         ->setPermission('ROLE_SUPER_ADMIN'),
-                    ...($canSystem ? [MenuItem::linkTo(ClubFunctionCrudController::class, 'Vereinsfunktionen verwalten', 'fa fa-user-shield')
-                        ->setPermission('ROLE_ADMIN')] : []),
+                    ...($canSystem ? [
+                        MenuItem::linkTo(ClubFunctionCrudController::class, 'Vereinsfunktionen verwalten', 'fa fa-user-shield')
+                            ->setPermission('ROLE_ADMIN'),
+                    ] : []),
 
+                    MenuItem::section('Benutzer & Rollen'),
                     MenuItem::linkTo(UserCrudController::class, 'Benutzerverwaltung', 'fa fa-users-gear')
                         ->setPermission('ROLE_SUPER_ADMIN'),
+
+                    MenuItem::section('Mitgliedschaft & Beiträge'),
                     MenuItem::linkToRoute('Mitgliedschaftsregeln', 'fa fa-address-card', 'admin_settings_membership')
                         ->setPermission('ROLE_ADMIN'),
-                    ...(!$canFinanceWrite ? [MenuItem::linkToRoute('Beitragsarten', 'fa fa-coins', 'admin_settings_contributions')
-                        ->setPermission('ROLE_ADMIN')] : []),
+                    ...(!$canFinanceWrite ? [
+                        MenuItem::linkToRoute('Beitragsarten', 'fa fa-coins', 'admin_settings_contributions')
+                            ->setPermission('ROLE_ADMIN'),
+                    ] : []),
                     MenuItem::linkTo(DivisionContributionCrudController::class, 'Spartenzuschläge', 'fa fa-plus')
                         ->setPermission('ROLE_ADMIN'),
+
+                    MenuItem::section('Sport'),
                     MenuItem::linkTo(SportCrudController::class, 'Sportkonfiguration', 'fa fa-futbol')
                         ->setPermission('ROLE_ADMIN'),
+
+                    MenuItem::section('TÜV'),
                     MenuItem::linkToRoute('TÜV-Benachrichtigungen', 'fa fa-bell', 'admin_settings_tuv_notifications')
                         ->setPermission('ROLE_SUPER_ADMIN'),
-                    ...($websiteSettings
-                        ? [MenuItem::linkToUrl('Websitespalten', 'fa fa-globe', $this->generateUrl('admin_settings_website'))] : []),
-                    ...($this->barAccess->isManager() && $this->barAccess->selectedClubIsMembershipClub()
-                        ? [MenuItem::linkToRoute('Thekendienst', 'fa fa-mug-hot', 'admin_settings_bar_services')
-                            ->setPermission('ROLE_SUPER_ADMIN')] : []),
                     MenuItem::linkToRoute('TÜV-Rechnungseinstellungen', 'fa fa-file-invoice', 'admin_invoice_settings_overview')
                         ->setPermission('ROLE_SUPER_ADMIN'),
+
+                    ...($websiteSettings ? [
+                        MenuItem::section('Website'),
+                        MenuItem::linkToUrl('Websitespalten', 'fa fa-globe', $this->generateUrl('admin_settings_website')),
+                    ] : []),
+
+                    ...($this->barAccess->isManager() && $this->barAccess->selectedClubIsMembershipClub() ? [
+                        MenuItem::section('Theke'),
+                        MenuItem::linkToRoute('Thekendienst', 'fa fa-mug-hot', 'admin_settings_bar_services')
+                            ->setPermission('ROLE_SUPER_ADMIN'),
+                    ] : []),
+
+                    MenuItem::section('System'),
                     MenuItem::linkToRoute('Installation prüfen', 'fa fa-list-check', 'admin_installation')
                         ->setQueryParameter('unassigned', '1')
                         ->setPermission('ROLE_SUPER_ADMIN'),

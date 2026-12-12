@@ -61,11 +61,8 @@
                 {% for schedule in schedules %}
                     <tr>
                         <td>
-                            {% if is_granted('ROLE_ADMIN') %}
-                                <a  href="{{ path('app_schedule_edit', {id: schedule.id}) }}" role=""Button>{{ schedule.title }}</a>
-                            {% else %}
-                                {{ schedule.title }}
-                            {% endif %}</td>
+                            {{ schedule.title }}
+                        </td>
                         <td>{{ schedule.startDate ? schedule.startDate|date('d.m.Y') : '' }}</td>
                         <td>{{ schedule.location }}<br>
                             {{ schedule.locationStreet }}<br>

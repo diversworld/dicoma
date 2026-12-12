@@ -6,3 +6,11 @@ framework:
         # enable either of these
         allow_safe_elements: true
         allow_static_elements: true
+
+        # CMS: interne Links/Buttons (z.B. "/courses/") sollen erlaubt sein.
+        allow_relative_links: true
+
+        # CMS: wir erlauben CSS-Klassen auf Links, um Buttons im Frontend zu stylen.
+        allow_attributes:
+          class: ['a', 'div']
+          role: ['div']

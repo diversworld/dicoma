@@ -23,6 +23,7 @@ use EasyCorp\Bundle\EasyAdminBundle\Field\EmailField;
 use EasyCorp\Bundle\EasyAdminBundle\Field\FormField;
 use EasyCorp\Bundle\EasyAdminBundle\Field\IdField;
 use EasyCorp\Bundle\EasyAdminBundle\Field\IntegerField;
+use EasyCorp\Bundle\EasyAdminBundle\Field\MoneyField;
 use EasyCorp\Bundle\EasyAdminBundle\Field\TelephoneField;
 use EasyCorp\Bundle\EasyAdminBundle\Field\TextField;
 use EasyCorp\Bundle\EasyAdminBundle\Field\TextareaField;
@@ -188,6 +189,17 @@ class ClubCrudController extends AbstractCrudController
 
         yield CountryField::new('country', 'Land')
             ->setColumns(4);
+
+        if ($pageName === Crud::PAGE_NEW || $pageName === Crud::PAGE_EDIT) {
+            yield FormField::addFieldset('Kompressor')->collapsible();
+
+            yield MoneyField::new('compressorFillPricePerBarLiterCents', 'Preis pro Bar-Liter')
+                ->setStoredAsCents()
+                ->setCurrency('EUR')
+                ->setHelp('Automatische Berechnung der Füllgebühr im Fülllogbuch: Summe Flaschengrößen (Liter) × Preis pro Bar-Liter. Beispiel: 0,50 € -> 10 L = 5,00 €.')
+                ->setColumns(3)
+                ->onlyOnForms();
+        }
 
         yield FormField::addFieldset('Weitere Informationen');
 

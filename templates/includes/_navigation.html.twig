@@ -22,55 +22,64 @@
                     </ul>
                 </li>
             {% endfor %}
-            {% for page in publicMenu.pages %}
-                {% set active = current_route == page.route and app.request.attributes.get('id') == page.parameters.id %}
-                {% if page.children|default([]) %}
+
+            {# CMS-Seiten im Hauptmenue bewusst gebuendelt (statt viele Einzelpunkte). #}
+            {% if publicMenu.pages|length %}
+                <li class="nav-item dropdown">
+                    <button class="nav-link dropdown-toggle btn" type="button" id="frontendPagesMenu" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">{{ 'Infos'|trans }}</button>
+                    <ul class="dropdown-menu" aria-labelledby="frontendPagesMenu">
+                        {% for page in publicMenu.pages %}
+                            {% set active = current_route == page.route and app.request.attributes.get('id') == page.parameters.id %}
+                            {% if page.children|default([]) %}
+                                <li class="dropdown-header">{{ page.label }}</li>
+                                <li><a class="dropdown-item" href="{{ path(page.route, page.parameters) }}"{% if active %} aria-current="page"{% endif %}>{{ 'Übersicht'|trans }}</a></li>
+                                {% for child in page.children %}
+                                    {% set childActive = current_route == child.route and app.request.attributes.get('id') == child.parameters.id %}
+                                    <li><a class="dropdown-item" href="{{ path(child.route, child.parameters) }}"{% if childActive %} aria-current="page"{% endif %}>{{ child.label }}</a></li>
+                                {% endfor %}
+                                {% if not loop.last %}<li role="separator" class="divider" aria-hidden="true"></li>{% endif %}
+                            {% else %}
+                                <li><a class="dropdown-item" href="{{ path(page.route, page.parameters) }}"{% if active %} aria-current="page"{% endif %}>{{ page.label }}</a></li>
+                            {% endif %}
+                        {% endfor %}
+                    </ul>
+                </li>
+            {% endif %}
+
+            {% if app.user %}
+                <li class="nav-item">
+                    <a class="nav-link{{ current_route == 'app_portal' ? ' active' : '' }}" href="{{ path('app_portal', {'_locale': app.request.locale}) }}"{% if current_route == 'app_portal' %} aria-current="page"{% endif %}>{{ 'Portal'|trans }}</a>
+                </li>
+                {% if navigation.roles %}
                     <li class="nav-item dropdown">
-                        <button class="nav-link dropdown-toggle btn{{ active ? ' active' : '' }}" type="button" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">{{ page.label }}</button>
-                        <ul class="dropdown-menu">
-                            <li><a class="dropdown-item" href="{{ path(page.route, page.parameters) }}">{{ page.label }}</a></li>
-                            {% for child in page.children %}<li><a class="dropdown-item" href="{{ path(child.route, child.parameters) }}">{{ child.label }}</a></li>{% endfor %}
+                        <button class="nav-link dropdown-toggle btn" type="button" id="frontendRoleMenu" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">{{ 'Portale'|trans }}</button>
+                        <ul class="dropdown-menu dropdown-menu-right" aria-labelledby="frontendRoleMenu">
+                            {% for label, links in navigation.roles %}
+                                {% set frontendLinks = links|filter(item => not (item.route starts with 'admin_')) %}
+                                {% if frontendLinks|length %}
+                                    <li class="dropdown-header">{{ label|trans }}</li>
+                                    {% for item in frontendLinks %}
+                                        <li><a class="dropdown-item" href="{{ path(item.route) }}">{{ item.label|trans }}</a></li>
+                                    {% endfor %}
+                                {% endif %}
+                            {% endfor %}
                         </ul>
                     </li>
-                {% else %}
-                    <li class="nav-item"><a class="nav-link{{ active ? ' active' : '' }}" href="{{ path(page.route, page.parameters) }}"{% if active %} aria-current="page"{% endif %}>{{ page.label }}</a></li>
                 {% endif %}
-            {% endfor %}
-            {% if app.user %}
                 <li class="nav-item dropdown">
-                    <button class="nav-link dropdown-toggle btn" type="button" id="frontendPersonalMenu" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">{{ 'Mein Bereich'|trans }}</button>
-                    <ul class="dropdown-menu dropdown-menu-right" aria-labelledby="frontendPersonalMenu">
+                    <button class="nav-link dropdown-toggle btn" type="button" id="frontendAccountMenu" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">{{ 'Konto'|trans }}</button>
+                    <ul class="dropdown-menu dropdown-menu-right" aria-labelledby="frontendAccountMenu">
                         <li><a class="dropdown-item" href="{{ path('account_profile') }}">{{ 'Mein Konto'|trans }}</a></li>
                         <li><a class="dropdown-item" href="{{ path('account_password') }}">{{ 'Kennwort ändern'|trans }}</a></li>
-                        {% for item in navigation.personal %}
-                            <li><a class="dropdown-item" href="{{ path(item.route) }}"{% if current_route == item.route %} aria-current="page"{% endif %}>{{ item.label|trans }}</a></li>
-                        {% endfor %}
                         <li><form method="post" action="{{ path('app_logout') }}" class="m-0">
                             <input type="hidden" name="_csrf_token" value="{{ csrf_token('logout') }}">
                             <button type="submit" class="dropdown-item">{{ 'Abmelden'|trans }}</button>
                         </form></li>
                     </ul>
                 </li>
-                {% if navigation.roles %}
-                    <li class="nav-item dropdown">
-                        <button class="nav-link dropdown-toggle btn" type="button" id="frontendRoleMenu" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">{{ 'Funktionen'|trans }}</button>
-                        <ul class="dropdown-menu dropdown-menu-right" aria-labelledby="frontendRoleMenu">
-                            {% for label, links in navigation.roles %}
-                            <li class="dropdown-header">{{ label|trans }}</li>
-                            {% for item in links %}
-                                <li><a class="dropdown-item" href="{{ path(item.route) }}">{{ item.label|trans }}</a></li>
-                            {% endfor %}
-                            {% endfor %}
-                        </ul>
-                    </li>
-                {% endif %}
             {% else %}
-                <li class="nav-item dropdown">
-                    <button class="nav-link dropdown-toggle btn" type="button" id="frontendAccountMenu" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">{{ 'Mein Konto'|trans }}</button>
-                    <ul class="dropdown-menu dropdown-menu-right" aria-labelledby="frontendAccountMenu">
-                        <li><a class="dropdown-item" href="{{ path('app_login') }}">{{ 'Anmelden'|trans }}</a></li>
-                        <li><a class="dropdown-item" href="{{ path('app_register') }}">{{ 'Registrieren'|trans }}</a></li>
-                    </ul>
+                <li class="nav-item">
+                    <a class="nav-link" href="{{ path('app_login') }}">{{ 'Anmelden'|trans }}</a>
                 </li>
             {% endif %}
         </ul>

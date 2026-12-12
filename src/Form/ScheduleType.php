@@ -104,8 +104,9 @@ class ScheduleType extends AbstractType
                 'required' => false,
                 'attr' => [
                     'placeholder' => 'Bemerkungen',
-                    'class' =>'form-control tinymce',
-                    'id' => 'tinymce'
+                    'class' =>'form-control',
+                    'rows' => 5,
+                    'data-plain-text' => 'true',
                 ]
             ])
             ->add('courses', EntityType::class, [

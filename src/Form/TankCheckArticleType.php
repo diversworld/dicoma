@@ -51,7 +51,8 @@ class TankCheckArticleType extends AbstractType
                 'required' => false,
                 'attr' => [
                     'class' => 'form-control',
-                    'id' => 'tinymce'
+                    'rows' => 5,
+                    'data-plain-text' => 'true',
                 ],
             ])
             ->add('tankCheck', EntityType::class,[

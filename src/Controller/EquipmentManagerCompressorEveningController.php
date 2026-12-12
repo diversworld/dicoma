@@ -82,7 +82,16 @@ final class EquipmentManagerCompressorEveningController extends AbstractControll
     else {
      $batch=new CompressorFillBatch($session,$this->user(),$pressure,$notes?:null);
      $entries=[];foreach($cylinders as $c)$entries[]=new CompressorFillCylinder($batch,$c[0],$c[1],$c[2]);
-     try {$filling->save($club,$batch,$request->request->getString('fee'),$entries);}
+	     $priceCents=$club->getCompressorFillPricePerBarLiterCents();
+	     if ($priceCents===null) {
+	      $this->addFlash('danger','Preis pro Bar-Liter ist nicht konfiguriert. Bitte in den Vereinsdaten hinterlegen.');
+	      return $this->redirectToRoute('equipment_manager_compressor_evenings',['session'=>$session->getId()],Response::HTTP_SEE_OTHER);
+	     }
+	     $totalLiters=0.0;foreach($cylinders as $c)$totalLiters+=(float)$c[2];
+	     $totalLitersTenths=0;foreach($cylinders as $c)$totalLitersTenths+=(int)round(((float)$c[2])*10);
+	     $feeCents=(int)round($totalLiters*$priceCents);
+	     $fee=intdiv($feeCents,100).'.'.str_pad((string)($feeCents%100),2,'0',STR_PAD_LEFT);
+	     try {$filling->save($club,$batch,$fee,$entries,$priceCents,$totalLitersTenths);}
      catch (\DomainException $e) {$this->addFlash('danger',$e->getMessage());return $this->redirectToRoute('equipment_manager_compressor_evenings',['session'=>$session->getId()],Response::HTTP_SEE_OTHER);}
      $this->addFlash('success',new TranslatableMessage('Füllvorgang dokumentiert: Anzahl Flaschen %count%, gemeinsamer Enddruck %pressure% bar.',['%count%'=>count($cylinders),'%pressure%'=>$pressure]));
      return $this->redirect($this->generateUrl('equipment_manager_compressor_evenings',['session'=>$session->getId()]).'#naechste-fuellung',Response::HTTP_SEE_OTHER);

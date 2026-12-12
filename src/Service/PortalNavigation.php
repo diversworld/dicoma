@@ -110,24 +110,9 @@ final class PortalNavigation
         $isMember = $this->security->isGranted(User::ROLE_MEMBER);
         $roles = [];
 
-        if ($this->editorialAccess->functionModelEnabled()) {
-            if ($this->editorialAccess->can(PermissionAction::READ)) {
-                $roles['Website-Redaktion'] = [
-                    ['label' => 'Artikel & Neuigkeiten', 'route' => 'admin_website_article_index'],
-                    ['label' => 'Website-Seiten', 'route' => 'admin_website_page_index'],
-                ];
-                $roles['Website-Redaktion'][] = ['label' => 'Veranstaltungsbuchungen', 'route' => 'admin_event_management_index'];
-            } elseif ($this->editorialAccess->can(PermissionAction::CREATE)) {
-                $roles['Website-Redaktion'] = [
-                    ['label' => 'Neuen Artikel erstellen', 'route' => 'admin_website_article_new'],
-                    ['label' => 'Neue Website-Seite erstellen', 'route' => 'admin_website_page_new'],
-                ];
-                $roles['Website-Redaktion'][] = ['label' => 'Veranstaltung anlegen', 'route' => 'admin_event_management_new'];
-            }
-            if ($this->editorialAccess->canViewSettings()) {
-                $roles['Website-Redaktion'][] = ['label' => 'Website-Anzeige', 'route' => 'admin_settings_website'];
-            }
-        }
+        // UX: Keine Spruenge vom Frontend in das EasyAdmin-Backend.
+        // Die Website-Redaktion bleibt im Backend (EasyAdmin-Menue) erreichbar,
+        // wird aber bewusst nicht in der Frontend-Navigation verlinkt.
         if ($isMember) {
             $personal[] = ['label' => 'Mein Dashboard', 'route' => 'member_portal_dashboard'];
             $personal[] = ['label' => 'Mein Kalender', 'route' => 'member_personal_calendar'];

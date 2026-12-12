@@ -10,11 +10,11 @@
     <div class="alert alert-{{ type == 'danger' ? 'danger' : 'success' }}" role="alert">{{ message|trans }}</div>
   {% endfor %}{% endfor %}
   <p class="alert alert-info">{{ 'Nur eine tatsächlich durchgeführte und nachweisbare Prüfung dokumentieren. Die Erfassung ersetzt keine gesetzlich vorgeschriebene Prüfung und gibt die Flasche nicht automatisch frei.'|trans }}</p>
-  <form method="post" novalidate onsubmit="if (window.tinymce) { tinymce.triggerSave(); }" action="{{ path('equipment_manager_tank_inspection_submit', {id: tank.id}) }}">
+  <form method="post" novalidate action="{{ path('equipment_manager_tank_inspection_submit', {id: tank.id}) }}">
     <input type="hidden" name="_token" value="{{ csrf_token('equipment_inspection_' ~ tank.id) }}">
     <div class="form-group"><label for="performed_at">{{ 'Prüfdatum'|trans }}</label><input class="form-control" id="performed_at" type="date" name="performed_at" required></div>
     <div class="form-group"><label for="next_at">{{ 'Nächster Prüftermin'|trans }}</label><input class="form-control" id="next_at" type="date" name="next_at" required></div>
-    <div class="form-group"><label for="reference">{{ 'Prüfprotokoll / Prüfstelle / Referenz (10–1000 Zeichen)'|trans }}</label><textarea class="form-control" id="reference" name="reference" rows="4"></textarea></div>
+    <div class="form-group"><label for="reference">{{ 'Prüfprotokoll / Prüfstelle / Referenz (10–1000 Zeichen)'|trans }}</label><textarea class="form-control" id="reference" name="reference" rows="4" data-plain-text="true"></textarea></div>
     <button type="submit" class="btn btn-primary">{{ 'Prüfdaten dokumentieren'|trans }}</button>
   </form>
 </div></section>

@@ -17,11 +17,18 @@ final class EquipmentFillingService
     public function __construct(private readonly EntityManagerInterface $em, private readonly TankFillingEligibility $eligibility) {}
 
     /** @param list<CompressorFillCylinder> $cylinders */
-    public function save(Club $club, CompressorFillLog|CompressorFillBatch $source, string $fee, array $cylinders = []): void
+    public function save(
+        Club $club,
+        CompressorFillLog|CompressorFillBatch $source,
+        string $fee,
+        array $cylinders = [],
+        ?int $calculationRateCentsPerBarLiter = null,
+        ?int $calculationVolumeLitersTenths = null,
+    ): void
     {
         $cents = TuvPriceCalculator::cents($fee);
         if ($cents === null || $cents > 999999999) { throw new \DomainException('Füllgebühr ausdrücklich angeben; 0 bedeutet kostenlos.'); }
-        $this->em->wrapInTransaction(function () use ($club, $source, $cents, $cylinders): void {
+        $this->em->wrapInTransaction(function () use ($club, $source, $cents, $cylinders, $calculationRateCentsPerBarLiter, $calculationVolumeLitersTenths): void {
             if ($source instanceof CompressorFillLog) {
                 if ($source->getClub() !== $club) { throw new \DomainException('Füllung gehört nicht zum Verein.'); }
                 $tanks = $source->getTank() ? [$source->getTank()] : [];
@@ -46,7 +53,13 @@ final class EquipmentFillingService
             }
             $this->em->persist($source);
             foreach ($cylinders as $cylinder) { $this->em->persist($cylinder); }
-            $this->em->persist(new EquipmentFillCharge($club, $source, $cents));
+            $this->em->persist(new EquipmentFillCharge(
+                $club,
+                $source,
+                $cents,
+                $calculationRateCentsPerBarLiter,
+                $calculationVolumeLitersTenths,
+            ));
         });
     }
 }

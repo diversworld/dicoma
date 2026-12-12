@@ -7,7 +7,37 @@
     {% for category in ['success', 'danger'] %}{% for message in app.flashes(category) %}<div class="alert alert-{{ category }}">{{ message|trans }}</div>{% endfor %}{% endfor %}
     <table class="table"><thead><tr><th>{{ 'Füllung'|trans }}</th><th>{{ 'Gebühr'|trans }}</th><th>{{ 'Zahlung'|trans }}</th></tr></thead><tbody>
     {% for charge in charges %}
-        <tr><td>{{ (charge.log ? 'Einzelfüllung #%id%' : 'Viererfüllung #%id%')|trans({'%id%': charge.log ? charge.log.id : charge.batch.id}) }}</td><td>{{ (charge.amountCents / 100)|number_format(2, ',', '.') }} €</td><td>
+        {% set breakdown = breakdowns[charge.id] ?? null %}
+        <tr>
+            <td>
+                {{ (charge.log ? 'Einzelfüllung #%id%' : 'Viererfüllung #%id%')|trans({'%id%': charge.log ? charge.log.id : charge.batch.id}) }}
+                {% if breakdown %}
+                    <div class="small text-muted mt-1">
+                        {{ 'berechnet aus %liters% L × %rate% €/Bar-L'|trans({
+                            '%liters%': ((breakdown.totalTenths / 10)|number_format(1, ',', '.')),
+                            '%rate%': ((breakdown.rateCents / 100)|number_format(2, ',', '.'))
+                        }) }}
+                    </div>
+                    {% if breakdown.items is not empty %}
+                        <ul class="small mb-0 mt-1">
+                            {% for item in breakdown.items %}
+                                <li>
+                                    {% if item.volumeTenths is null %}
+                                        {{ item.label }}: {{ 'Größe unbekannt'|trans }}
+                                    {% else %}
+                                        {{ (item.volumeTenths / 10)|number_format(1, ',', '.') }} L – {{ item.label }}:
+                                        {{ (item.amountCents / 100)|number_format(2, ',', '.') }} €
+                                    {% endif %}
+                                </li>
+                            {% endfor %}
+                        </ul>
+                    {% endif %}
+                {% endif %}
+            </td>
+            <td>
+                {{ (charge.amountCents / 100)|number_format(2, ',', '.') }} €
+            </td>
+            <td>
         {% if charge.collectedAt %}{{ (charge.method == 'cash' ? 'Bar' : 'Überweisung')|trans }} · {{ charge.collectedBy }} · {{ charge.collectedAt|date('d.m.Y H:i') }}
         {% elseif charge.amountCents == 0 %}{{ 'Kostenlos'|trans }}
         {% else %}

@@ -28,6 +28,7 @@ use EasyCorp\Bundle\EasyAdminBundle\Collection\FilterCollection;
 use EasyCorp\Bundle\EasyAdminBundle\Config\Action;
 use EasyCorp\Bundle\EasyAdminBundle\Config\Actions;
 use EasyCorp\Bundle\EasyAdminBundle\Config\Crud;
+use EasyCorp\Bundle\EasyAdminBundle\Config\Assets;
 use EasyCorp\Bundle\EasyAdminBundle\Context\AdminContext;
 use EasyCorp\Bundle\EasyAdminBundle\Controller\AbstractCrudController;
 use EasyCorp\Bundle\EasyAdminBundle\Dto\EntityDto;
@@ -200,16 +201,36 @@ abstract class WebsitePublicationCrudController extends AbstractCrudController
             ->setHelp(Crud::PAGE_INDEX, 'Veranstaltungen mit Buchungen werden unter „Veranstaltungen & Buchungen“ verwaltet.');
     }
 
+    public function configureAssets(Assets $assets): Assets
+    {
+        return $assets
+            ->addCssFile('css/admin/website_publication_editor.css')
+            ->addJsFile('js/admin/website_publication_editor.js');
+    }
+
     public function configureFields(string $pageName): iterable
     {
+        $locale = $this->getContext()?->getRequest()->getLocale();
+        if (!is_string($locale) || $locale === '') {
+            $locale = 'de';
+        }
+
         yield TextField::new('title', 'Titel');
         yield BooleanField::new('published', 'Freigabe')->renderAsSwitch(false);
         yield DateTimeField::new('publishAt', 'Öffentlich ab')->setFormTypeOption('input', 'datetime_immutable');
         if ($pageName === Crud::PAGE_INDEX) {
             return;
         }
-        yield TextareaField::new('summary', 'Kurzbeschreibung')->setFormTypeOption('attr', ['data-plain-text' => 'true', 'maxlength' => 500, 'rows' => 3]);
-        yield TextareaField::new('body', 'Öffentlicher Text (reiner Text)')->setFormTypeOption('attr', ['data-plain-text' => 'true', 'rows' => 12]);
+        yield TextareaField::new('summary', 'Kurzbeschreibung')
+            ->setHelp('Kurz und treffend (max. 500 Zeichen). Wird in Listen und Vorschauen angezeigt.')
+            ->setFormTypeOption('attr', ['data-plain-text' => 'true', 'maxlength' => 500, 'rows' => 3]);
+        yield TextareaField::new('body', 'Öffentlicher Inhalt')
+            ->setHelp('Rich-Text Editor: Abschnitte, Listen und Buttons über Format/Vorlagen. Die Vorschau zeigt die Website-Darstellung.')
+            ->setFormTypeOption('attr', [
+                'rows' => 18,
+                'data-cms-editor' => 'website-publication-body',
+                'data-preview-url' => '/admin/'.$locale.'/api/editorial/body-preview',
+            ]);
         $publication = $this->getContext()?->getEntity()->getInstance();
         $club = $this->website->club();
         if (!$publication instanceof WebsitePublication || !$club instanceof Club) {
@@ -220,8 +241,11 @@ abstract class WebsitePublicationCrudController extends AbstractCrudController
             ->setFormTypeOption('query_builder', static fn (EntityRepository $repository) => WebsitePublicationType::parentQuery($repository, $club, $publication))
             ->setRequired(false);
         if ($this->kind() === 'page') {
-            yield IntegerField::new('sortOrder', 'Reihenfolge im Menü');
-            yield BooleanField::new('menuVisible', 'Im Hauptmenü anzeigen')->renderAsSwitch(false);
+            yield IntegerField::new('sortOrder', 'Reihenfolge im Menü')
+                ->setHelp('Kleinere Zahl = weiter oben. Gleiche Werte werden nach ID sortiert.');
+            yield BooleanField::new('menuVisible', 'Im Hauptmenü anzeigen')
+                ->setHelp('Wenn deaktiviert: Seite bleibt erreichbar, wird aber im Menü nicht angezeigt.')
+                ->renderAsSwitch(false);
         }
         yield AssociationField::new('division', 'Sparte')->renderAsNativeWidget()
             ->setFormTypeOption('choice_label', static fn (Sport $sport): string => $sport->getName().($sport->isActive() ? '' : ' (inaktiv)'))

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controller;
 
+use App\Entity\CompressorFillCylinder;
 use App\Entity\EquipmentFillCharge;
 use App\Entity\User;
 use App\Service\EquipmentCashGuard;
@@ -23,8 +24,90 @@ final class EquipmentFillBillingController extends AbstractController
     #[Route('/equipment-manager/fill-billing', name: 'equipment_manager_fill_billing', methods: ['GET'])]
     public function index(EntityManagerInterface $em): Response
     {
+        $charges = $em->getRepository(EquipmentFillCharge::class)->findBy(['club' => $this->clubId()], ['id' => 'DESC'], 200);
+        $batchIds = [];
+        foreach ($charges as $charge) {
+            if ($charge->getBatch()) {
+                $batchIds[] = $charge->getBatch()->getId();
+            }
+        }
+
+        $cylindersByBatchId = [];
+        if ($batchIds) {
+            foreach (array_unique($batchIds) as $batchId) {
+                $cylindersByBatchId[$batchId] = [];
+            }
+            $cylinders = $em->getRepository(CompressorFillCylinder::class)
+                ->createQueryBuilder('c')
+                ->where('c.batch IN (:batches)')
+                ->setParameter('batches', array_keys($cylindersByBatchId))
+                ->orderBy('c.id', 'ASC')
+                ->getQuery()
+                ->getResult();
+            foreach ($cylinders as $cylinder) {
+                $batchId = $cylinder->getBatch()->getId();
+                $cylindersByBatchId[$batchId][] = $cylinder;
+            }
+        }
+
+        $breakdowns = [];
+        foreach ($charges as $charge) {
+            if (!$charge->getId()) {
+                continue;
+            }
+            $rateCents = $charge->getCalculationRateCentsPerBarLiter();
+            $totalTenths = $charge->getCalculationVolumeLitersTenths();
+            if ($rateCents === null || $totalTenths === null) {
+                continue;
+            }
+
+            $items = [];
+            if ($charge->getBatch()) {
+                $batchId = $charge->getBatch()->getId();
+                foreach (($cylindersByBatchId[$batchId] ?? []) as $cylinder) {
+                    $volume = $cylinder->getVolumeLiters();
+                    $volumeTenths = $volume === null ? null : (int) round(((float) $volume) * 10);
+                    $items[] = [
+                        'label' => $cylinder->getIdentification(),
+                        'volumeTenths' => $volumeTenths,
+                    ];
+                }
+            } elseif ($charge->getLog()) {
+                $items[] = [
+                    'label' => $charge->getLog()->getCylinderIdentification(),
+                    'volumeTenths' => $totalTenths,
+                ];
+            }
+
+            $amountSum = 0;
+            foreach ($items as $i => $item) {
+                $volumeTenths = $item['volumeTenths'];
+                $itemAmount = $volumeTenths === null ? null : (int) round(($volumeTenths / 10) * $rateCents);
+                $items[$i]['amountCents'] = $itemAmount;
+                if ($itemAmount !== null) {
+                    $amountSum += $itemAmount;
+                }
+            }
+            $diff = $charge->getAmountCents() - $amountSum;
+            if ($diff !== 0) {
+                for ($i = count($items) - 1; $i >= 0; $i--) {
+                    if ($items[$i]['amountCents'] !== null) {
+                        $items[$i]['amountCents'] += $diff;
+                        break;
+                    }
+                }
+            }
+
+            $breakdowns[$charge->getId()] = [
+                'rateCents' => $rateCents,
+                'totalTenths' => $totalTenths,
+                'items' => $items,
+            ];
+        }
+
         return $this->render('equipment_manager/fill_billing.html.twig', [
-            'charges' => $em->getRepository(EquipmentFillCharge::class)->findBy(['club' => $this->clubId()], ['id' => 'DESC'], 200),
+            'charges' => $charges,
+            'breakdowns' => $breakdowns,
         ]);
     }
 
