@@ -324,9 +324,18 @@ Testkonten und synthetischen Daten durchzuführen und zu protokollieren:
   `--dry-run` ist schreibgeschützt; `--confirm` überträgt die Berechtigung
   und stellt die Gruppe transaktional um. Vor produktiver Ausführung sind
   eine aktuelle Sicherung, ein Restore-Nachweis und eine durchgehende
-  Schreibpause erforderlich. Der Produktions-Probelauf zeigt zwei Rechte
-  für Vorstand und Administration; die Freigabegruppe wurde noch nicht
-  umgestellt. Die Rollen selbst und andere Rollenprüfungen bleiben bestehen.
+  Schreibpause erforderlich. Unter erneut bestätigter Schreibpause wurden
+  laut Systemuhr am 15. Dezember 2026 Datenbank und Dateibestände frisch
+  gesichert und isoliert wiederhergestellt. Der Restore enthielt 141
+  InnoDB-Tabellen; normalisierte Datenbankinhalte sowie Dateiinventar,
+  -inhalte und Modi stimmten unmittelbar vor der Übernahme mit dem
+  Livebestand überein. Nach isoliertem Probelauf wurden die zwei Rechte
+  für Vorstand und Administration produktiv ergänzt und die Freigabegruppe
+  auf Funktionsrechte umgestellt. Der bisherige Personenkreis ist anhand der
+  Funktionszuordnungen und ihrer Gültigkeit erhalten; das produktive
+  Ergebnis entspricht dem isolierten Probelauf. Die Sicherung enthält den
+  Stand vor der Umstellung. Die Rollen selbst und andere Rollenprüfungen
+  bleiben bestehen.
 - Die Mediathek-HTTP-Suite wurde an den Einzelvereinsbetrieb angepasst und
   bestand isoliert in DDEV mit 11 Tests und 371 Assertions. Sie prüft die
   bestehende Mediathek, nicht den noch fehlenden gemeinsamen Speicher oder
