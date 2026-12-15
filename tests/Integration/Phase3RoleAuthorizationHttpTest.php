@@ -190,6 +190,76 @@ final class Phase3RoleAuthorizationHttpTest extends WebTestCase
         self::assertTrue($access->can($target, $club, $this->em->find(MediaFolder::class, $childId), FileAction::READ));
     }
 
+    public function testNewFunctionRootPermissionsRequireSuperAdministrator(): void
+    {
+        $admin = $this->account('root-permission-admin', [User::ROLE_ADMIN], $this->club);
+        $super = $this->account('root-permission-super', [User::ROLE_SUPER_ADMIN], $this->club);
+        $function = new ClubFunction($this->club, 'Ablage ohne Sonderrechte');
+        $this->em->persist($function);
+        $this->em->flush();
+        $id = $function->getId();
+        $url = '/admin/club-functions/'.$id.'/edit';
+
+        $this->client->loginUser($admin);
+        $crawler = $this->client->request('GET', $url);
+        self::assertResponseIsSuccessful();
+        self::assertSelectorNotExists('input[value="files_root:read"]');
+        $values = $crawler->filter('form[name="form"]')->form()->getPhpValues();
+        $values['form']['modulePermissions'] = ['files_root:read'];
+        $this->client->request('POST', $url, $values);
+        self::assertResponseStatusCodeSame(422);
+        self::assertSame([], $this->em->find(ClubFunction::class, $id)->getModulePermissions());
+
+        $this->client->loginUser($super);
+        $crawler = $this->client->request('GET', $url);
+        self::assertResponseIsSuccessful();
+        self::assertSelectorExists('input[value="files_root:read"]');
+        $values = $crawler->filter('form[name="form"]')->form()->getPhpValues();
+        $values['form']['modulePermissions'] = ['files:read', 'files_root:read'];
+        $this->client->request('POST', $url, $values);
+        self::assertResponseRedirects();
+        $this->em->clear();
+        self::assertEqualsCanonicalizing(['files:read', 'files_root:read'], $this->em->find(ClubFunction::class, $id)->getModulePermissions());
+
+        $this->client->loginUser($this->em->find(User::class, $admin->getId()));
+        $this->client->request('GET', $url);
+        self::assertResponseStatusCodeSame(403);
+    }
+
+    public function testNewFunctionApprovalPermissionIsProtected(): void
+    {
+        $admin = $this->account('approval-permission-admin', [User::ROLE_ADMIN], $this->club);
+        $super = $this->account('approval-permission-super', [User::ROLE_SUPER_ADMIN], $this->club);
+        $function = new ClubFunction($this->club, 'Aufnahmeteam');
+        $this->em->persist($function);
+        $this->em->flush();
+        $id = $function->getId();
+        $url = '/admin/club-functions/'.$id.'/edit';
+        $this->client->loginUser($admin);
+        $crawler = $this->client->request('GET', $url);
+        self::assertResponseIsSuccessful();
+        self::assertSelectorNotExists('input[value="membership_approval:edit"]');
+        $values = $crawler->filter('form[name="form"]')->form()->getPhpValues();
+        $values['form']['modulePermissions'] = ['membership_approval:edit'];
+        $this->client->request('POST', $url, $values);
+        self::assertResponseStatusCodeSame(422);
+        self::assertSame([], $this->em->find(ClubFunction::class, $id)->getModulePermissions());
+        $this->client->loginUser($super);
+        $crawler = $this->client->request('GET', $url);
+        self::assertResponseIsSuccessful();
+        self::assertSelectorExists('input[value="membership_approval:edit"]');
+        self::assertSelectorNotExists('input[value="membership_approval:read"]');
+        $values = $crawler->filter('form[name="form"]')->form()->getPhpValues();
+        $values['form']['modulePermissions'] = ['membership_approval:edit'];
+        $this->client->request('POST', $url, $values);
+        self::assertResponseRedirects();
+        $this->em->clear();
+        self::assertSame(['membership_approval:edit'], $this->em->find(ClubFunction::class, $id)->getModulePermissions());
+        $this->client->loginUser($this->em->find(User::class, $admin->getId()));
+        $this->client->request('GET', $url);
+        self::assertResponseStatusCodeSame(403);
+    }
+
     public function testNewFunctionDeletionRequiresCsrfAndRejectsExistingHolders(): void
     {
         $admin = $this->account('delete-function-admin', [User::ROLE_ADMIN], $this->club);
@@ -287,6 +357,10 @@ final class Phase3RoleAuthorizationHttpTest extends WebTestCase
         $this->client->loginUser($admin);
         $crawler = $this->client->request('GET', '/admin/club-functions/'.$id.'/edit');
         self::assertSelectorTextNotContains('body', 'Andere Zugriffswege, einschließlich Kursbilder und Veranstaltungen, sind noch nicht vollständig umgestellt');
+        self::assertSelectorExists('table caption');
+        self::assertSelectorTextContains('body', 'Aufnahmeverfahren: Mitglieder und Mitgliedschaft lesen und bearbeiten');
+        self::assertSelectorTextContains('.legacy-role-settings summary', 'Technische Kompatibilitätsrollen');
+        self::assertSelectorTextContains('.role-implicit-permissions', 'Ausbildung und Kurse: Lesen, Anlegen, Bearbeiten, Löschen');
         self::assertSelectorExists('input[name="form[modulePermissions][]"][value="training:read"]');
         $trainingId = $crawler->filter('input[name="form[modulePermissions][]"][value="training:read"]')->attr('id');
         $filesId = $crawler->filter('input[name="form[modulePermissions][]"][value="files:delete"]')->attr('id');
@@ -302,6 +376,8 @@ final class Phase3RoleAuthorizationHttpTest extends WebTestCase
         $function = $this->em->find(ClubFunction::class, $id);
         self::assertSame([User::ROLE_INSTRUCTOR], $function->getPermissions());
         self::assertSame(['training:read', 'files:delete'], $function->getModulePermissions());
+        $crawler = $this->client->request('GET', '/admin/club-functions/'.$id.'/edit');
+        self::assertSelectorTextContains('.role-implicit-permissions', 'Ausbildung und Kurse: Anlegen, Bearbeiten, Löschen');
         $this->client->request('GET', '/admin/club-functions');
         $this->client->followRedirect();
         self::assertResponseIsSuccessful();

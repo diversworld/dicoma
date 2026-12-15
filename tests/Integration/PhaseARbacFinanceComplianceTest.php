@@ -74,6 +74,9 @@ final class PhaseARbacFinanceComplianceTest extends KernelTestCase
         self::assertFalse($access->can($this->treasurer, $this->club, PermissionModule::MEMBERSHIP, PermissionAction::READ));
         self::assertTrue($access->can($this->board, $this->club, PermissionModule::MEMBERSHIP, PermissionAction::EDIT));
         self::assertFalse($access->can($this->board, $this->club, PermissionModule::ACCOUNTING, PermissionAction::EDIT));
+        $this->board->setRoles([User::ROLE_BOARD, User::ROLE_TREASURER]);
+        self::assertTrue($access->can($this->board, $this->club, PermissionModule::FINANCE, PermissionAction::EDIT));
+        self::assertTrue($access->can($this->board, $this->club, PermissionModule::ACCOUNTING, PermissionAction::EDIT));
     }
 
     public function testBalancedLedgerAndAnnualCloseAreImmutable(): void

@@ -34,7 +34,7 @@
 {% if canReviewApplication %}
 {{ form_start(form) }}{{ form_widget(form) }}<button type="submit" class="btn btn-primary">{{ approvals|length + 1 >= requiredApprovals ? 'Freigeben und Onboarding ausführen' : 'Freigabe bestätigen' }}</button>{{ form_end(form) }}
 {% else %}
-<div class="alert alert-warning">Ihr Konto gehört nicht zur konfigurierten Freigabegruppe. Der Antrag kann eingesehen, aber nicht bestätigt werden.</div>
+<div class="alert alert-warning">Für eine Entscheidung benötigen Sie das Modulrecht „Mitglieder und Mitgliedschaft: Bearbeiten“ und die konfigurierte Freigabeberechtigung. Bei Freigabe über Funktionen ist zusätzlich „Aufnahmeanträge entscheiden: Bearbeiten“ erforderlich. Der Antrag kann nur eingesehen werden.</div>
 {% endif %}
 {% else %}<p>{{ application.decidedAt|date('d.m.Y H:i') }} · {{ application.decidedBy }} · {{ application.decisionNote }}</p>{% endif %}
 {% endblock %}

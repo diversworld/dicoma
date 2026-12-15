@@ -4,5 +4,6 @@
     {% if not club_function_membership_enabled %}
         <div class="alert alert-warning">{{ 'Vorbereitung: Diese Funktionen und Berechtigungen sind noch nicht aktiv. Die bisherige Rollenvergabe gilt weiterhin.'|trans }}</div>
     {% endif %}
+    <p>{{ 'Jede Vereinsfunktion entspricht einer Rolle. Ordnen Sie Personen alle zutreffenden Rollen zu, zum Beispiel Vorstand und Kassenwart. Die Rechte gültiger Rollen ergänzen sich.'|trans }}</p>
     {{ parent() }}
 {% endblock %}

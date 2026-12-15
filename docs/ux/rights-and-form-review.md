@@ -2,6 +2,41 @@
 
 Stand: 26.11.2026
 
+## Vereinsfunktionen und Aufnahme
+
+Vereinsfunktionen dienen als Rollen. Eine Person kann beispielsweise sowohl
+Vorstand als auch Kassenwart sein; die Berechtigungen gültiger Zuordnungen
+ergänzen sich. Die Bearbeitung zeigt die Modulrechte nach Bereich und Tätigkeit
+in einer Matrix. Technische Kompatibilitätsrollen können weiterhin unabhängig
+von den angehakten Modulrechten Zugriffe gewähren; die Oberfläche weist darauf
+hin und zeigt die direkt aus dieser Funktion resultierenden Modulzugriffe.
+Einzelne ältere Zugriffswege prüfen weiterhin technische Rollen. Eine nicht
+angehakte Berechtigung ist daher kein ausdrückliches Verbot.
+
+Für Dateien direkt im Hauptordner sind neben den allgemeinen Dateirechten die
+geschützten Modulrechte „Dateiverwaltung: Hauptordner“ erforderlich. Diese
+kann nur die Superadministration vergeben; die bisherige technische
+Administratorrolle gewährt sie während des Übergangs weiterhin implizit.
+Hochladen benötigt für beide Bereiche „Erstellen“; das Anlegen eines Ordners
+benötigt „Erstellen“ für Dateien und „Bearbeiten“ für den Hauptordner.
+Ordnerrechte für die erste Ordnerebene und ihre Unterordner werden separat
+bearbeitet. Das Verschieben von Ordnern prüft weiterhin eine technische
+Administratorrolle und ist noch nicht auf Funktionsrechte umgestellt.
+
+Für den Aufnahmevorgang sind Mitglieder-Leserecht zum Einsehen,
+Mitglieder-Bearbeitungsrecht und die konfigurierte Freigabegruppe zur
+Entscheidung erforderlich. Bei der Freigabegruppe „Mitgliederverwaltung“
+dürfen auch Vorstandsmitglieder bestätigen; das konfigurierte Quorum zählt
+unterschiedliche Personen. Der Kassenwart muss dazu ebenfalls der Funktion
+„Vorstand“ zugeordnet sein. Die Prüfung gilt serverseitig auch für Ablehnungen.
+
+Alternativ kann die Freigabe über Funktionen erfolgen. Dazu muss das
+Funktionsmodell aktiviert sein und eine gültige Funktion das geschützte Recht
+„Aufnahmeanträge entscheiden: Bearbeiten“ besitzen; die bisherigen
+Mitglieder-Modulrechte bleiben zusätzlich erforderlich. Nur die
+Superadministration kann das Freigaberecht vergeben. Die bisherige
+Freigabegruppe bleibt bis zu ihrer ausdrücklichen Übernahme wirksam.
+
 ## Festgestellter Rechtefehler
 
 Die direkte `ROLE_TREASURER` erhielt über `ModuleAccess` Lesen und Schreiben für

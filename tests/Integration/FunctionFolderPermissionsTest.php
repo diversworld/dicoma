@@ -95,7 +95,7 @@ final class FunctionFolderPermissionsTest extends KernelTestCase
         $user->getMember()->setMembershipStatus(MembershipStatus::ACTIVE);
         self::assertTrue($access->can($user, $club, null, FileAction::READ, $firstDay));
         $user->setRoles([User::ROLE_BOARD]);
-        self::assertTrue($access->can($user, $club, null, FileAction::READ, $firstDay));
+        self::assertFalse($access->can($user, $club, null, FileAction::READ, $firstDay));
         self::assertFalse($access->can($user, $foreign->getClub(), null, FileAction::READ, $firstDay));
         $user->setRoles([User::ROLE_SUPER_ADMIN]);
         self::assertTrue($access->can($user, $foreign->getClub(), null, FileAction::READ, $firstDay));
@@ -106,6 +106,46 @@ final class FunctionFolderPermissionsTest extends KernelTestCase
         }
         $this->expectException(\InvalidArgumentException::class);
         new MediaFolderPermission($first, $child);
+    }
+
+    public function testRootRequiresExplicitProtectedPermissionAndEffectiveMembership(): void
+    {
+        $_ENV['DATABASE_URL'] = $_SERVER['DATABASE_URL'] = 'sqlite:///:memory:';
+        $_ENV['MAILER_DSN'] = $_SERVER['MAILER_DSN'] = 'null://null';
+        putenv('DATABASE_URL=sqlite:///:memory:');
+        putenv('MAILER_DSN=null://null');
+        self::bootKernel(['environment' => 'test']);
+        $em = self::getContainer()->get(EntityManagerInterface::class);
+        (new SchemaTool($em))->createSchema($em->getMetadataFactory()->getAllMetadata());
+        $club = (new Club())->setName('Verein');
+        $other = (new Club())->setName('Anderer Verein');
+        $member = (new Member())->setClub($club)->setPerson((new Person())->setFirstname('Test')->setLastname('Person'))
+            ->setMembershipStatus(MembershipStatus::ACTIVE);
+        $user = (new User())->setUser('root-user')->setEmail('root@example.invalid')->setPassword('unused')->setMember($member);
+        $files = new ClubFunction($club, 'Dateiverwaltung');
+        $files->setModulePermissions(['files:read', 'files:create', 'files:edit']);
+        $root = new ClubFunction($club, 'Hauptordner');
+        $root->setModulePermissions(['files_root:read', 'files_root:create', 'files_root:delete']);
+        $assignment = new ClubFunctionAssignment($root, $user);
+        $assignment->setValidity(new \DateTimeImmutable('2026-03-10'), new \DateTimeImmutable('2026-03-31'));
+        foreach ([$club, $other, $user, $files, $root, new ClubFunctionAssignment($files, $user), $assignment] as $entity) {
+            $em->persist($entity);
+        }
+        $em->flush();
+        $access = self::getContainer()->get(FolderPermissions::class);
+        $before = new \DateTimeImmutable('2026-03-09');
+        $first = new \DateTimeImmutable('2026-03-10');
+        $last = new \DateTimeImmutable('2026-03-31');
+        $after = new \DateTimeImmutable('2026-04-01');
+        self::assertFalse($access->can($user, $club, null, FileAction::READ, $before));
+        self::assertTrue($access->can($user, $club, null, FileAction::READ, $first));
+        self::assertTrue($access->can($user, $club, null, FileAction::UPLOAD, $last));
+        self::assertFalse($access->can($user, $club, null, FileAction::EDIT, $first));
+        self::assertFalse($access->can($user, $club, null, FileAction::DELETE, $first));
+        self::assertFalse($access->can($user, $club, null, FileAction::READ, $after));
+        self::assertFalse($access->can($user, $other, null, FileAction::READ, $first));
+        $member->setMembershipStatus(MembershipStatus::FORMER);
+        self::assertFalse($access->can($user, $club, null, FileAction::READ, $first));
     }
 
     public function testInvalidDatesAndUnknownRolesAreRejected(): void
@@ -128,7 +168,7 @@ final class FunctionFolderPermissionsTest extends KernelTestCase
         self::assertTrue($function->hasModulePermission(PermissionModule::TRAINING, PermissionAction::READ));
         self::assertFalse($function->hasModulePermission(PermissionModule::TRAINING, PermissionAction::DELETE));
         self::assertFalse($function->hasModulePermission(PermissionModule::FINANCE, PermissionAction::READ));
-        foreach ([['training:read', 'training:read'], ['training:unknown'], ['unknown:read']] as $invalid) {
+        foreach ([['training:read', 'training:read'], ['training:unknown'], ['unknown:read'], ['membership_approval:read']] as $invalid) {
             try {
                 $function->setModulePermissions($invalid);
                 self::fail('Invalid permissions must not be stored.');

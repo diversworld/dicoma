@@ -14,8 +14,12 @@ use App\Entity\MembershipPolicy;
 use App\Entity\Person;
 use App\Entity\User;
 use App\Enum\MembershipStatus;
+use App\Enum\PermissionAction;
+use App\Enum\PermissionModule;
+use App\Security\ModuleAccess;
 use Doctrine\ORM\EntityManagerInterface;
 use Psr\Log\LoggerInterface;
+use Symfony\Component\DependencyInjection\Attribute\Autowire;
 
 final class MembershipService
 {
@@ -24,6 +28,8 @@ final class MembershipService
         private readonly LoggerInterface $logger,
         private readonly MembershipRoleContinuity $continuity,
         private readonly FunctionSuccession $functionSuccession,
+        private readonly ModuleAccess $moduleAccess,
+        #[Autowire('%env(bool:CLUB_FUNCTION_MEMBERSHIP_ENABLED)%')] private readonly bool $functionModelEnabled,
     ) {}
 
     public function policy(Club $club): ?MembershipPolicy
@@ -88,6 +94,25 @@ final class MembershipService
         });
     }
 
+    public function canReview(MembershipPolicy $policy, User $reviewer): bool
+    {
+        $roles = $reviewer->getRoles();
+        if (in_array(User::ROLE_SUPER_ADMIN, $roles, true)) {
+            return true;
+        }
+        $member = $reviewer->getMember();
+        if ($member === null || !$member->isActiveMember() || $member->getArchivedAt() !== null
+            || $member->getClub()?->getId() !== $policy->getClub()->getId()) {
+            return false;
+        }
+        if ($policy->getApprovalRole() === MembershipPolicy::APPROVAL_FUNCTION_PERMISSIONS) {
+            return $this->functionModelEnabled
+                && $this->moduleAccess->can($reviewer, $policy->getClub(), PermissionModule::MEMBERSHIP_APPROVAL, PermissionAction::EDIT);
+        }
+        return in_array($policy->getApprovalRole(), $roles, true)
+            || ($policy->getApprovalRole() === User::ROLE_ADMIN && in_array(User::ROLE_BOARD, $roles, true));
+    }
+
     public function review(MembershipApplication $application, User $reviewer, string $note): bool
     {
         if ($application->getStatus() !== 'pending') {
@@ -101,11 +126,7 @@ final class MembershipService
             throw new \DomainException('Für diesen Verein ist noch kein Aufnahmeverfahren konfiguriert.');
         }
         $policy->validateRules();
-        $roles = $reviewer->getRoles();
-        $canReview = in_array($policy->getApprovalRole(), $roles, true)
-            || in_array(User::ROLE_SUPER_ADMIN, $roles, true)
-            || ($policy->getApprovalRole() === User::ROLE_ADMIN && in_array(User::ROLE_BOARD, $roles, true));
-        if (!$canReview) {
+        if (!$this->canReview($policy, $reviewer)) {
             throw new \DomainException('Ihr Konto gehört nicht zur konfigurierten Freigabegruppe für dieses Aufnahmeverfahren.');
         }
         return $this->em->wrapInTransaction(function () use ($application, $reviewer, $note, $policy): bool {

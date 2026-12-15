@@ -44,10 +44,12 @@ final class MembershipPolicyType extends AbstractType
             ->add('approvalRole', ChoiceType::class, [
                 'label' => 'Berechtigte Freigabegruppe',
                 'choices' => [
+                    'Funktionen mit Freigaberecht' => MembershipPolicy::APPROVAL_FUNCTION_PERMISSIONS,
                     'Vorstand' => User::ROLE_BOARD,
                     'Mitgliederverwaltung' => User::ROLE_ADMIN,
                     'Superadministration' => User::ROLE_SUPER_ADMIN,
                 ],
+                'help' => 'Bei Funktionen ist das Recht „Aufnahmeanträge entscheiden: Bearbeiten“ erforderlich. Bei der bisherigen Gruppe „Mitgliederverwaltung“ dürfen auch Vorstandsmitglieder bestätigen. Für alle Gruppen ist zusätzlich das Bearbeitungsrecht für Mitglieder und Mitgliedschaft erforderlich.',
             ])
             ->add('onboardingContributionClass', EntityType::class, [
                 'label' => 'Beitragsart beim Onboarding',

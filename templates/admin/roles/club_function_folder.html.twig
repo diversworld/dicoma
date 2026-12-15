@@ -5,6 +5,7 @@
 <h2>{{ function.name }}: {{ folder.path }}</h2>
 <p>{{ 'Diese Rechte gelten auch für alle Unterordner.'|trans }}</p>
 <p>{{ 'Eine Sperre gilt nur für diese Funktion. Eine andere Funktion kann den Zugriff weiterhin erlauben.'|trans }}</p>
+<p>{{ 'Zusätzlich sind die entsprechenden Modulrechte für die Dateiverwaltung erforderlich. Der Hauptordner besitzt eigene geschützte Modulrechte.'|trans }}</p>
 {{ form_start(form) }}
 {{ form_errors(form) }}
 {{ form_row(form.read) }}

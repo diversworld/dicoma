@@ -21,6 +21,9 @@ final class ModuleAccess
 
     public function can(User $user, Club $club, PermissionModule $module, PermissionAction $action, ?\DateTimeImmutable $date = null): bool
     {
+        if (!$module->supports($action)) {
+            return false;
+        }
         if (!$this->em->contains($user)) {
             $user = $user->getId() === null ? null : $this->em->find(User::class, $user->getId());
             if ($user === null) {
@@ -47,8 +50,11 @@ final class ModuleAccess
     }
 
     /** @param list<string> $roles */
-    private static function roleCan(array $roles, PermissionModule $module, PermissionAction $action): bool
+    public static function roleCan(array $roles, PermissionModule $module, PermissionAction $action): bool
     {
+        if (!$module->supports($action) || $module === PermissionModule::MEMBERSHIP_APPROVAL) {
+            return false;
+        }
         if (in_array(User::ROLE_ADMIN, $roles, true)) {
             return true;
         }
@@ -79,16 +85,19 @@ final class ModuleAccess
             && in_array($module, [PermissionModule::WEBSITE, PermissionModule::FILES], true)) {
             return true;
         }
-        if (in_array(User::ROLE_BOARD, $roles, true)) {
-            return in_array($module, [PermissionModule::MEMBERSHIP, PermissionModule::GOVERNANCE, PermissionModule::FILES, PermissionModule::WEBSITE], true)
-                || ($module === PermissionModule::FINANCE && $action === PermissionAction::READ);
+        if (in_array(User::ROLE_BOARD, $roles, true)
+            && (in_array($module, [PermissionModule::MEMBERSHIP, PermissionModule::GOVERNANCE, PermissionModule::FILES, PermissionModule::WEBSITE], true)
+                || ($module === PermissionModule::FINANCE && $action === PermissionAction::READ))) {
+            return true;
         }
-        if (in_array(User::ROLE_TREASURER, $roles, true)) {
-            return in_array($module, [PermissionModule::FINANCE, PermissionModule::ACCOUNTING], true);
+        if (in_array(User::ROLE_TREASURER, $roles, true)
+            && in_array($module, [PermissionModule::FINANCE, PermissionModule::ACCOUNTING], true)) {
+            return true;
         }
-        if (in_array(User::ROLE_SECRETARY, $roles, true)) {
-            return $module === PermissionModule::GOVERNANCE
-                || ($module === PermissionModule::FILES && $action !== PermissionAction::DELETE);
+        if (in_array(User::ROLE_SECRETARY, $roles, true)
+            && ($module === PermissionModule::GOVERNANCE
+                || ($module === PermissionModule::FILES && $action !== PermissionAction::DELETE))) {
+            return true;
         }
         return false;
     }

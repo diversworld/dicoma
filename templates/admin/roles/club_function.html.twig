@@ -8,8 +8,47 @@
 {{ form_start(form) }}
 {{ form_errors(form) }}
 {{ form_row(form.name) }}
-{{ form_row(form.permissions) }}
-{{ form_row(form.modulePermissions) }}
+<h2 class="h4 mt-4">{{ 'Berechtigungen dieser Rolle'|trans }}</h2>
+<p>{{ 'Wählen Sie für jeden Bereich die erlaubten Tätigkeiten. Eine Person erhält die Rechte aller gültigen Rollen, die ihr zugeordnet sind.'|trans }}</p>
+<p>{{ 'Aufnahmeverfahren: Mitglieder und Mitgliedschaft lesen und bearbeiten sowie die konfigurierte Freigabeberechtigung sind erforderlich. Bei Freigabe über Funktionen ist zusätzlich „Aufnahmeanträge entscheiden: Bearbeiten“ nötig.'|trans }}</p>
+{% if roleGrants is not empty %}
+<div class="alert alert-warning role-implicit-permissions">
+    <p>{{ 'Die technischen Kompatibilitätsrollen dieser Funktion gewähren zusätzlich folgende Modulzugriffe – unabhängig von den Häkchen. Weitere zugeordnete Rollen können zusätzliche Zugriffe ermöglichen.'|trans }}</p>
+    <details>
+        <summary>{{ 'Zusätzliche Modulzugriffe anzeigen'|trans }}</summary>
+        <ul class="mb-0">{% for module, actions in roleGrants %}<li>{{ module|trans }}: {{ actions|map(action => action|trans)|join(', ') }}</li>{% endfor %}</ul>
+    </details>
+</div>
+{% endif %}
+{{ form_errors(form.modulePermissions) }}
+<div class="table-responsive">
+    <table class="table table-bordered align-middle">
+        <caption>{{ 'Modulrechte dieser Rolle'|trans }}</caption>
+        <thead><tr><th scope="col">{{ 'Bereich'|trans }}</th>{% for action in permissionActions %}<th scope="col">{{ action.label|trans }}</th>{% endfor %}</tr></thead>
+        <tbody>
+        {% for module in permissionModules %}
+            <tr>
+                <th scope="row">{{ module.label|trans }}</th>
+                {% for action in permissionActions %}
+                    <td>
+                        {% for choice in form.modulePermissions %}
+                            {% if choice.vars.value == module.value ~ ':' ~ action.value %}
+                                {{ form_widget(choice) }}
+                                {{ form_label(choice, null, {label_attr: {class: 'visually-hidden'}}) }}
+                            {% endif %}
+                        {% endfor %}
+                    </td>
+                {% endfor %}
+            </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+</div>
+<details class="mb-3 legacy-role-settings">
+    <summary>{{ 'Technische Kompatibilitätsrollen'|trans }}</summary>
+    <p>{{ 'Einige Bereiche prüfen weiterhin diese Rollen. Sie können zusätzliche Zugriffe ermöglichen, auch wenn oben kein Modulrecht ausgewählt ist. Bestehende Zuordnungen nur ändern, wenn die Auswirkungen bekannt sind.'|trans }}</p>
+    {{ form_row(form.permissions) }}
+</details>
 {{ form_row(form.successorRequired) }}
 {{ form_row(form.startsAt) }}
 {{ form_row(form.endsAt) }}
@@ -43,6 +82,7 @@
         <button type="submit" class="btn btn-secondary mt-2">{{ 'Zuordnung bearbeiten'|trans }}</button>
     </form>
     <h2 class="mt-4">{{ 'Ordnerrechte'|trans }}</h2>
+    <p>{{ 'Für Dateien und Aktionen direkt im Hauptordner sind zusätzlich die geschützten Modulrechte „Dateiverwaltung: Hauptordner“ erforderlich. Hochladen benötigt dort „Erstellen“; einen Ordner anlegen benötigt dort „Bearbeiten“ und bei der allgemeinen Dateiverwaltung „Erstellen“. Sie können während des Übergangs auch durch eine technische Administratorrolle gewährt werden. Rechte für Unterordner werden getrennt vergeben.'|trans }}</p>
     <p>{{ 'Rechte werden für Ordner direkt unter dem Hauptordner vergeben und gelten unverändert für alle enthaltenen Unterordner.'|trans }}</p>
     <ul>
         {% for folder in folders %}

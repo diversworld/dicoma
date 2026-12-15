@@ -269,6 +269,64 @@ Testkonten und synthetischen Daten durchzuführen und zu protokollieren:
   Migrationssperre, Backup/Restore und Einzelvergleich bleiben nachzuweisen.
   Das nicht zugeordnete Konto trägt weder eine Funktionsrolle noch die
   Superadministrator-Notfallrolle.
+- `app:functions:audit-legacy-permissions` zeigt schreibgeschützt
+  Modulrechte, die eine einzelne technische Funktionsrolle derzeit
+  zusätzlich gewährt, und warnt vor getrennten Gerätekassen- und
+  Gerätewartrollen, deren kombinierter Zugriff nicht bereits ausdrücklich
+  abgedeckt ist. Es zählt direkte technische Rollenzuordnungen aller
+  Konten. Der Bericht deckt direkte Rollenprüfungen, Gültigkeitszeiträume,
+  Ordnerrechte und weitere Kombinationen nicht vollständig ab.
+- `app:functions:materialize-legacy-modules --dry-run` zeigt die einzeln
+  abbildbaren Ergänzungen. `--confirm` ergänzt sie transaktional und
+  wiederholbar, ohne Rollen, Zuordnungen oder Ordnerregeln zu entfernen.
+  Vor produktiver Ausführung sind eine durchgehende Schreibpause, eine
+  aktuelle vollständige Sicherung und ein Restore-Nachweis erforderlich.
+  Beide Befehle sind keine Freigabe zur Entfernung technischer Rollen:
+  direkte Rollenprüfungen und nicht additiv darstellbare Kombinationen
+  müssen vorher vollständig umgestellt und geprüft werden.
+- Am 13. Dezember 2026 wurden unter bestätigter Schreibpause Datenbank,
+  `files/` und `var/private/` geschützt gesichert. Eine isolierte MariaDB
+  stellte 141 Tabellen wieder her; normalisierte Dumps von Sicherung,
+  Restore und Livebestand waren identisch. Dateiinhalt, Inventar und Modi
+  wurden mit Archiv und Restore verglichen. Anschließend wurden drei zuvor
+  bereits wirksame Modulrechte ausdrücklich ergänzt: `training:delete`
+  für Ausbilder und `files:edit` sowie `governance:delete` für
+  Schriftführung. Das produktive Ergebnis stimmte mit dem isolierten
+  Probelauf überein; eine Wiederholung meldete keine fehlenden einzeln
+  abbildbaren Rechte. Die Sicherung ist ein Stand vor dieser Änderung und
+  muss vor einer späteren Rollenentfernung erneut auf Aktualität geprüft
+  werden.
+- Der Zugriff auf Dateien und Aktionen im Hauptordner kann über die
+  geschützten Modulrechte `files_root:read`, `files_root:create`,
+  `files_root:edit` und `files_root:delete` vergeben werden. Zusätzlich ist
+  das jeweilige allgemeine `files`-Modulrecht erforderlich. Nur die
+  Superadministration kann diese Rechte bearbeiten oder entsprechende
+  Funktionen zuordnen. Bisherige Administratorrollen behalten den Zugriff
+  über die Kompatibilitätsprüfung; Ordnerregeln für Unterordner bleiben
+  unverändert. Das Verschieben von Ordnern hängt weiterhin von einer
+  technischen Administratorrolle ab.
+  Unter erneut bestätigter Schreibpause wurden laut Systemuhr am 14. Dezember
+  2026 Datenbank und Dateibestände frisch gesichert und isoliert
+  wiederhergestellt. Der Restore enthielt 141 InnoDB-Tabellen; normalisierte
+  Datenbankinhalte sowie Dateiinventar, -inhalte und Modi stimmten mit dem
+  Livebestand unmittelbar vor der Übernahme überein. Nach einem isolierten
+  Probelauf wurden die vier bereits wirksamen Rechte für die
+  Administratorfunktion produktiv ergänzt. Das Ergebnis entspricht dem
+  isolierten Probelauf; die Wiederholung meldet keine fehlenden einzeln
+  abbildbaren Modulrechte. Die Sicherung enthält den Stand vor der Ergänzung
+  und ist vor einem späteren Cutover erneut auf Aktualität zu prüfen.
+- Das Aufnahmequorum unterstützt das geschützte Funktionsrecht
+  `membership_approval:edit` unabhängig von technischen Rollen. Die
+  bisherigen Freigabegruppen bleiben unverändert, bis
+  `app:functions:migrate-membership-approval` sie überführt. Der Befehl
+  prüft unter anderem direkte technische Kontorollen und vorhandene
+  Freigaberechte, die den bisherigen Personenkreis erweitern würden.
+  `--dry-run` ist schreibgeschützt; `--confirm` überträgt die Berechtigung
+  und stellt die Gruppe transaktional um. Vor produktiver Ausführung sind
+  eine aktuelle Sicherung, ein Restore-Nachweis und eine durchgehende
+  Schreibpause erforderlich. Der Produktions-Probelauf zeigt zwei Rechte
+  für Vorstand und Administration; die Freigabegruppe wurde noch nicht
+  umgestellt. Die Rollen selbst und andere Rollenprüfungen bleiben bestehen.
 - Die Mediathek-HTTP-Suite wurde an den Einzelvereinsbetrieb angepasst und
   bestand isoliert in DDEV mit 11 Tests und 371 Assertions. Sie prüft die
   bestehende Mediathek, nicht den noch fehlenden gemeinsamen Speicher oder

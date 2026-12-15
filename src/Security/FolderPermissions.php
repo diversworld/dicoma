@@ -34,26 +34,25 @@ final class FolderPermissions
         if ($folder !== null && !self::sameClub($folder->getClub(), $club)) {
             return false;
         }
-        $moduleAction ??= match ($action) {
+        $folderModuleAction = match ($action) {
             FileAction::READ => PermissionAction::READ,
             FileAction::UPLOAD => PermissionAction::CREATE,
             FileAction::EDIT => PermissionAction::EDIT,
             FileAction::DELETE => PermissionAction::DELETE,
         };
+        $moduleAction ??= $folderModuleAction;
         if (!$this->moduleAccess->can($user, $club, PermissionModule::FILES, $moduleAction, $date)) {
             return false;
         }
         $roles = $this->hierarchy->getReachableRoleNames($user->getRoles());
         if ($folder === null) {
-            if (!in_array(User::ROLE_ADMIN, $roles, true)) {
-                return false;
-            }
             if (in_array(User::ROLE_SUPER_ADMIN, $roles, true)) {
                 return true;
             }
             $member = $user->getMember();
             return $member !== null && $member->isActiveMember() && $member->getArchivedAt() === null
-                && $member->getClub() !== null && self::sameClub($member->getClub(), $club);
+                && $member->getClub() !== null && self::sameClub($member->getClub(), $club)
+                && $this->moduleAccess->can($user, $club, PermissionModule::FILES_ROOT, $folderModuleAction, $date);
         }
         $seen = [];
         for ($current = $folder; $current !== null; $current = $current->getParent()) {

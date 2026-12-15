@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Controller\Admin;
 
 use App\Entity\ClubFunction;
-use App\Security\ModulePermission;
 use App\Security\ModuleAccess;
 use App\Entity\User;
 use App\Enum\PermissionAction;
@@ -74,10 +73,19 @@ final class ClubFunctionCrudController extends AbstractCrudController
         yield TextField::new('name', 'Funktion');
         yield TextField::new('name', 'Berechtigungen')->setSortable(false)
             ->formatValue(static function (mixed $value, ClubFunction $function): string {
-                $modules = array_map(ModulePermission::describe(...), $function->getModulePermissions());
+                $grouped = [];
+                foreach ($function->getModulePermissions() as $permission) {
+                    [$module, $action] = explode(':', $permission);
+                    $grouped[PermissionModule::from($module)->label()][] = PermissionAction::from($action)->label();
+                }
+                $modules = [];
+                foreach ($grouped as $module => $actions) {
+                    $modules[] = $module.': '.implode(', ', $actions);
+                }
                 $roles = $function->getPermissions();
                 if ($roles !== []) {
-                    $modules[] = 'Bisherige Rollen: '.implode(', ', $roles);
+                    $labels = array_flip(User::getAvailableRoles());
+                    $modules[] = 'Kompatibilitätsrollen: '.implode(', ', array_map(static fn (string $role): string => $labels[$role] ?? $role, $roles));
                 }
                 return htmlspecialchars(implode('; ', $modules), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
             });

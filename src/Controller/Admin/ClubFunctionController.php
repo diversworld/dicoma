@@ -157,10 +157,22 @@ final class ClubFunctionController extends AbstractController
                 $accounts = array_values(array_filter($accounts, fn (User $account): bool =>
                     $account->getId() !== $actor->getId() && !$this->isPrivileged($account)));
             }
+            $roleGrants = [];
+            foreach (PermissionModule::cases() as $module) {
+                $actions = array_values(array_filter(PermissionAction::cases(), static fn (PermissionAction $action): bool =>
+                    ModuleAccess::roleCan($function?->getPermissions() ?? [], $module, $action)
+                    && !$function?->hasModulePermission($module, $action)));
+                if ($actions !== []) {
+                    $roleGrants[$module->label()] = array_map(static fn (PermissionAction $action): string => $action->label(), $actions);
+                }
+            }
             return $this->render('admin/roles/club_function.html.twig', [
                 'function' => $function, 'form' => $form, 'assignments' => $assignments, 'accounts' => $accounts,
                 'folders' => $function === null ? [] : $this->em->getRepository(MediaFolder::class)->findBy(['club' => $club, 'parent' => null], ['name' => 'ASC']),
                 'functionModelEnabled' => $this->enabled,
+                'permissionModules' => array_values(array_filter(PermissionModule::cases(), static fn (PermissionModule $module): bool => $super || $module->isDelegable())),
+                'permissionActions' => PermissionAction::cases(),
+                'roleGrants' => $roleGrants,
             ], new Response(status: $conflict ? 409 : ($form->isSubmitted() ? 422 : 200)));
         }, true);
     }

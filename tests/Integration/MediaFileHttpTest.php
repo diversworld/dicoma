@@ -605,10 +605,32 @@ final class MediaFileHttpTest extends WebTestCase
         self::assertSame(1, $this->em->getRepository(MediaFolderPermission::class)->count(['folder' => $sourceId]));
     }
 
+    public function testFunctionFolderRootRightsAllowCreationWithoutLegacyRoleAndAreRechecked(): void
+    {
+        $function = new ClubFunction($this->club, 'Hauptordner verwalten');
+        $function->setModulePermissions(['files:read', 'files:create', 'files_root:read', 'files_root:edit']);
+        $this->em->persist($function);
+        $this->em->persist(new ClubFunctionAssignment($function, $this->member));
+        $this->em->flush();
+        $functionId = $function->getId();
+        $this->client->loginUser($this->member);
+        $token = $this->token('media_folder_create_'.$this->club->getId());
+        self::assertSelectorExists('form[action="/admin/media/folders"]');
+        $this->client->request('POST', '/admin/media/folders', ['_token' => $token, 'name' => 'Erlaubt', 'parent' => '']);
+        self::assertResponseRedirects('/admin/media', 303);
+        self::assertNotNull($this->em->getRepository(MediaFolder::class)->findOneBy(['name' => 'Erlaubt']));
+        $function = $this->em->find(ClubFunction::class, $functionId);
+        $function->setModulePermissions(['files:read', 'files:create', 'files_root:read']);
+        $this->em->flush();
+        $this->client->request('POST', '/admin/media/folders', ['_token' => $token, 'name' => 'Verweigert', 'parent' => '']);
+        self::assertResponseStatusCodeSame(403);
+        self::assertNull($this->em->getRepository(MediaFolder::class)->findOneBy(['name' => 'Verweigert']));
+    }
+
     public function testFunctionFolderRootAdminRightsAreRecheckedAfterRevocation(): void
     {
         $function = new ClubFunction($this->club, 'Vorstand');
-        $function->setPermissions([User::ROLE_BOARD]);
+        $function->setPermissions([User::ROLE_ADMIN]);
         $function->setModulePermissions(['files:create']);
         $assignment = new ClubFunctionAssignment($function, $this->member);
         $this->em->persist($function);

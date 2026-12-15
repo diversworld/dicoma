@@ -10,6 +10,8 @@ use Symfony\Component\Validator\Constraints as Assert;
 #[ORM\Entity]
 class MembershipPolicy
 {
+    public const APPROVAL_FUNCTION_PERMISSIONS = 'FUNCTION_PERMISSIONS';
+
     #[ORM\Id, ORM\GeneratedValue, ORM\Column]
     private ?int $id = null;
     #[ORM\OneToOne]
@@ -114,7 +116,7 @@ class MembershipPolicy
         if ($this->requiredApprovalCount < 1 || $this->requiredApprovalCount > 10) {
             throw new \DomainException('Die erforderliche Anzahl der Freigaben muss zwischen 1 und 10 liegen.');
         }
-        if (!in_array($this->approvalRole, [User::ROLE_ADMIN, User::ROLE_BOARD, User::ROLE_SUPER_ADMIN], true)) {
+        if (!in_array($this->approvalRole, [User::ROLE_ADMIN, User::ROLE_BOARD, User::ROLE_SUPER_ADMIN, self::APPROVAL_FUNCTION_PERMISSIONS], true)) {
             throw new \DomainException('Ungültige Freigaberolle für das Aufnahmeverfahren.');
         }
         if (($this->cancellationCutoff === null) !== ($this->membershipYearEnd === null)) {

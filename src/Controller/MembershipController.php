@@ -473,8 +473,15 @@ final class MembershipController extends AbstractController
     #[Route('/admin/membership/application/{id}', name: 'membership_application_decide', requirements: ['id' => '\d+'], defaults: self::ADMIN_ROUTE_DEFAULTS, methods: ['GET', 'POST'])]
     public function decide(MembershipApplication $application, Request $request): Response
     {
-        $this->assertClubPermission(PermissionModule::MEMBERSHIP, PermissionAction::EDIT);
+        $this->assertClubPermission(PermissionModule::MEMBERSHIP, $request->isMethod('POST') ? PermissionAction::EDIT : PermissionAction::READ);
         $this->assertClub($application->getClub());
+        $policy = $this->memberships->policy($application->getClub());
+        $canReview = $policy !== null
+            && $this->moduleAccess->can($this->account(), $application->getClub(), PermissionModule::MEMBERSHIP, PermissionAction::EDIT)
+            && $this->memberships->canReview($policy, $this->account());
+        if ($request->isMethod('POST') && !$canReview) {
+            throw $this->createAccessDeniedException('Keine Berechtigung zur Entscheidung über diesen Aufnahmeantrag.');
+        }
         
         $builder = $this->forms->createNamedBuilder('membership_decision')
             ->add('decision', F\ChoiceType::class, [
@@ -576,8 +583,7 @@ final class MembershipController extends AbstractController
                 array_flip(MemberDocument::kinds()),
                 array_flip($this->memberships->policy($application->getClub())?->getRequiredDocuments() ?? []),
             ),
-            'canReviewApplication' => $this->memberships->policy($application->getClub()) !== null
-                && $this->isGranted($this->memberships->policy($application->getClub())->getApprovalRole()),
+            'canReviewApplication' => $canReview,
             ]
         );
     }

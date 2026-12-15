@@ -23,6 +23,9 @@ final class ModulePermission
                 continue;
             }
             foreach (PermissionAction::cases() as $action) {
+                if (!$module->supports($action)) {
+                    continue;
+                }
                 $key = self::key($module, $action);
                 $choices[self::describe($key)] = $key;
             }
@@ -42,8 +45,9 @@ final class ModulePermission
                 throw new \InvalidArgumentException('Ungültige Modulberechtigung.');
             }
             $parts = explode(':', $permission);
-            if (count($parts) !== 2 || PermissionModule::tryFrom($parts[0]) === null
-                || PermissionAction::tryFrom($parts[1]) === null || isset($seen[$permission])) {
+            $module = count($parts) === 2 ? PermissionModule::tryFrom($parts[0]) : null;
+            $action = count($parts) === 2 ? PermissionAction::tryFrom($parts[1]) : null;
+            if ($module === null || $action === null || !$module->supports($action) || isset($seen[$permission])) {
                 throw new \InvalidArgumentException('Ungültige oder doppelte Modulberechtigung.');
             }
             $seen[$permission] = true;
