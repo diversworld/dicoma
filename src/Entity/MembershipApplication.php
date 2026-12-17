@@ -87,7 +87,7 @@ class MembershipApplication
     }
     public function onboard(Member $member, string $actor): void
     {
-        if ($this->status !== 'ready' && $this->status !== 'pending') {
+        if ($this->status !== 'ready') {
             throw new \DomainException('Dieser Antrag ist nicht zur Aufnahme bereit oder wurde bereits onboarded.');
         }
         $this->member = $member;
@@ -101,11 +101,14 @@ class MembershipApplication
         if ($this->status !== 'pending') {
             throw new \DomainException('Dieser Antrag wurde bereits entschieden.');
         }
+        if ($member !== null) {
+            throw new \DomainException('Die Aufnahme erfordert die erforderlichen Bestätigungen.');
+        }
         if (trim($note) === '' || mb_strlen($note) > 1000) {
             throw new \DomainException('Eine dokumentierte Identitätsprüfung bzw. Ablehnungsbegründung ist erforderlich (maximal 1.000 Zeichen).');
         }
         $this->member = $member;
-        $this->status = $member === null ? 'rejected' : 'approved';
+        $this->status = 'rejected';
         $this->decidedAt = new \DateTimeImmutable();
         $this->decidedBy = $actor;
         $this->decisionNote = trim($note);

@@ -36,6 +36,22 @@ Funktionsmodell aktiviert sein und eine gültige Funktion das geschützte Recht
 Mitglieder-Modulrechte bleiben zusätzlich erforderlich. Nur die
 Superadministration kann das Freigaberecht vergeben. Die bisherige
 Freigabegruppe bleibt bis zu ihrer ausdrücklichen Übernahme wirksam.
+Nach der Übernahme kann sie im Formular nicht auf eine technische Rolle
+zurückgestellt werden. Bestätigen und Ablehnen dürfen nur aktive, nicht
+archivierte Mitglieder desselben Vereins; das gilt auch für die
+Superadministration.
+
+Unter „Mitgliedschaftsregeln“ legt „Anzahl erforderlicher Bestätigungen“ das
+Quorum zwischen 1 und 10 fest. Jedes berechtigte Mitglied zählt einmal.
+Die letzte erforderliche Bestätigung startet Aufnahme und konfiguriertes
+Onboarding. Mitglieder mit dem Bearbeitungsrecht für Mitgliedschaft können
+die Anzahl auch ohne technische Rolle ändern; ohne Finanz-Bearbeitungsrecht
+erhalten sie dabei grundsätzlich keinen Zugriff auf die übrigen Vereins- und
+Finanzeinstellungen. Bestehende Vorstandsrechte bleiben in der Übergangszeit
+erhalten. Wird das Quorum gesenkt, werden offene Anträge mit ausreichenden
+Bestätigungen sofort aufgenommen. Können Identität oder Onboarding für einen
+dieser Anträge nicht geklärt werden, wird die gesamte Änderung einschließlich
+aller dabei begonnenen Aufnahmen zurückgerollt.
 
 ## Festgestellter Rechtefehler
 

@@ -202,8 +202,10 @@ final class FunctionRoleMigrationTest extends KernelTestCase
         $super = $this->account('approval-super', [User::ROLE_SUPER_ADMIN]);
         $adminFunction = new ClubFunction($this->club, 'Administration');
         $adminFunction->setPermissions([User::ROLE_ADMIN]);
+        $adminFunction->setModulePermissions(['membership:edit']);
         $boardFunction = new ClubFunction($this->club, 'Vorstand');
         $boardFunction->setPermissions([User::ROLE_BOARD]);
+        $boardFunction->setModulePermissions(['membership:edit']);
         $treasurerFunction = new ClubFunction($this->club, 'Kassenwart');
         $treasurerFunction->setPermissions([User::ROLE_TREASURER]);
         $expiredAssignment = new ClubFunctionAssignment($boardFunction, $expired);

@@ -980,6 +980,7 @@ class DashboardController extends AbstractDashboardController
         $canModule = fn (PermissionModule $module, PermissionAction $action = PermissionAction::READ): bool =>
             $user instanceof User && $club !== null && $this->moduleAccess->can($user, $club, $module, $action);
         $canMembership = $canModule(PermissionModule::MEMBERSHIP);
+        $canMembershipWrite = $canModule(PermissionModule::MEMBERSHIP, PermissionAction::EDIT);
         $canGovernance = $canModule(PermissionModule::GOVERNANCE);
         $canFinance = $canModule(PermissionModule::FINANCE);
         $canFinanceWrite = $canModule(PermissionModule::FINANCE, PermissionAction::EDIT);
@@ -1014,10 +1015,15 @@ class DashboardController extends AbstractDashboardController
         if (!$this->isGranted('ROLE_ADMIN')) {
             return [
                 MenuItem::linkToDashboard('Arbeitsübersicht', 'fa fa-table-columns'),
-                ...($canMembership ? [
+                ...($canMembership || $canMembershipWrite ? [
                     MenuItem::section('Mitglieder'),
-                    MenuItem::linkTo(MemberCrudController::class, 'Mitgliederzentrale', 'fa fa-users'),
-                    MenuItem::linkToRoute('Aufnahmeverfahren', 'fa fa-user-plus', 'membership_admin'),
+                    ...($canMembership ? [
+                        MenuItem::linkTo(MemberCrudController::class, 'Mitgliederzentrale', 'fa fa-users'),
+                        MenuItem::linkToRoute('Aufnahmeverfahren', 'fa fa-user-plus', 'membership_admin'),
+                    ] : []),
+                    ...($canMembershipWrite ? [
+                        MenuItem::linkToRoute('Mitgliedschaftsregeln', 'fa fa-address-card', 'admin_settings_membership'),
+                    ] : []),
                 ] : []),
                 ...($canFinance || $canAccounting ? [
                     MenuItem::section('Finanzen'),

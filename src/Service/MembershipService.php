@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Service;
 
 use App\Entity\Club;
+use App\Entity\ClubFunctionAssignment;
 use App\Entity\Member;
 use App\Entity\MembershipApplication;
 use App\Entity\MembershipApplicationApproval;
@@ -17,6 +18,7 @@ use App\Enum\MembershipStatus;
 use App\Enum\PermissionAction;
 use App\Enum\PermissionModule;
 use App\Security\ModuleAccess;
+use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 use Doctrine\ORM\EntityManagerInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
@@ -54,7 +56,7 @@ final class MembershipService
 
     public function approve(MembershipApplication $application, ?Person $existing, string $actor, string $note, bool $separateIdentityConfirmed = false): Member
     {
-        if (!in_array($application->getStatus(), ['pending', 'ready'], true)) {
+        if ($application->getStatus() !== 'ready') {
             throw new \DomainException('Dieser Antrag wurde bereits entschieden oder ist nicht freigegeben.');
         }
         if ($application->getBirthday() === null) {
@@ -75,6 +77,20 @@ final class MembershipService
             throw new \DomainException('Die geprüfte Person hat bereits eine Mitgliedschaft in diesem Verein.');
         }
         return $this->em->wrapInTransaction(function () use ($application, $person, $actor, $note): Member {
+            $this->continuity->lockClub($application->getClub());
+            $this->continuity->refresh($application);
+            if ($application->getStatus() !== 'ready') {
+                throw new \DomainException('Dieser Antrag ist nicht zur Aufnahme freigegeben.');
+            }
+            $policy = $this->policy($application->getClub());
+            if ($policy === null) {
+                throw new \DomainException('Für diesen Verein ist noch kein Aufnahmeverfahren konfiguriert.');
+            }
+            $this->continuity->refresh($policy);
+            $policy->validateRules();
+            if (count($this->lockedApprovalReviewerIds($application)) < $policy->getRequiredApprovalCount()) {
+                throw new \DomainException('Die erforderliche Anzahl an Bestätigungen ist noch nicht erreicht.');
+            }
             $member = (new Member())->setPerson($person)->setClub($application->getClub())
                 ->setMemberNumber('M-' . strtoupper(bin2hex(random_bytes(6))))
                 ->setJoinedAt(new \DateTime())->setMembershipStatus(MembershipStatus::ACTIVE);
@@ -83,11 +99,7 @@ final class MembershipService
                 $member->setUser($account);
             }
             $this->em->persist($member);
-            if ($application->getStatus() === 'ready') {
-                $application->onboard($member, $actor);
-            } else {
-                $application->decide($member, $actor, $note);
-            }
+            $application->onboard($member, $actor);
             $this->record($member, 'approved', $actor, 'Aufnahme nach dokumentierter Identitätsprüfung und Freigabe.');
             $this->queue('application-approved:' . $application->getId(), $application->getEmail(), 'Mitgliedsantrag genehmigt', 'Ihr Mitgliedsantrag wurde genehmigt. Bitte wenden Sie sich für die Kontozuordnung an die Vereinsverwaltung.');
             return $member;
@@ -97,17 +109,20 @@ final class MembershipService
     public function canReview(MembershipPolicy $policy, User $reviewer): bool
     {
         $roles = $reviewer->getRoles();
-        if (in_array(User::ROLE_SUPER_ADMIN, $roles, true)) {
-            return true;
-        }
         $member = $reviewer->getMember();
         if ($member === null || !$member->isActiveMember() || $member->getArchivedAt() !== null
             || $member->getClub()?->getId() !== $policy->getClub()->getId()) {
             return false;
         }
+        if (!$this->moduleAccess->can($reviewer, $policy->getClub(), PermissionModule::MEMBERSHIP, PermissionAction::EDIT)) {
+            return false;
+        }
         if ($policy->getApprovalRole() === MembershipPolicy::APPROVAL_FUNCTION_PERMISSIONS) {
             return $this->functionModelEnabled
                 && $this->moduleAccess->can($reviewer, $policy->getClub(), PermissionModule::MEMBERSHIP_APPROVAL, PermissionAction::EDIT);
+        }
+        if (in_array(User::ROLE_SUPER_ADMIN, $roles, true)) {
+            return true;
         }
         return in_array($policy->getApprovalRole(), $roles, true)
             || ($policy->getApprovalRole() === User::ROLE_ADMIN && in_array(User::ROLE_BOARD, $roles, true));
@@ -115,28 +130,32 @@ final class MembershipService
 
     public function review(MembershipApplication $application, User $reviewer, string $note): bool
     {
-        if ($application->getStatus() !== 'pending') {
-            throw new \DomainException('Für diesen Antrag können keine weiteren Bestätigungen erfasst werden.');
-        }
         if (trim($note) === '' || mb_strlen($note) > 1000) {
             throw new \DomainException('Jede Freigabe benötigt eine nachvollziehbare Prüfnotiz (maximal 1.000 Zeichen).');
         }
-        $policy = $this->policy($application->getClub());
-        if ($policy === null) {
-            throw new \DomainException('Für diesen Verein ist noch kein Aufnahmeverfahren konfiguriert.');
-        }
-        $policy->validateRules();
-        if (!$this->canReview($policy, $reviewer)) {
-            throw new \DomainException('Ihr Konto gehört nicht zur konfigurierten Freigabegruppe für dieses Aufnahmeverfahren.');
-        }
-        return $this->em->wrapInTransaction(function () use ($application, $reviewer, $note, $policy): bool {
-            $repository = $this->em->getRepository(MembershipApplicationApproval::class);
-            if ($repository->findOneBy(['application' => $application, 'reviewer' => $reviewer]) !== null) {
+        return $this->em->wrapInTransaction(function () use ($application, $reviewer, $note): bool {
+            $this->continuity->lockClub($application->getClub());
+            $this->continuity->refresh($application);
+            if ($application->getStatus() !== 'pending') {
+                throw new \DomainException('Für diesen Antrag können keine weiteren Bestätigungen erfasst werden.');
+            }
+            $policy = $this->policy($application->getClub());
+            if ($policy === null) {
+                throw new \DomainException('Für diesen Verein ist noch kein Aufnahmeverfahren konfiguriert.');
+            }
+            $this->continuity->refresh($policy);
+            $policy->validateRules();
+            $reviewer = $this->lockedReviewer($reviewer);
+            if (!$this->canReview($policy, $reviewer)) {
+                throw new \DomainException('Ihr Konto gehört nicht zur konfigurierten Freigabegruppe für dieses Aufnahmeverfahren.');
+            }
+            $reviewerIds = $this->lockedApprovalReviewerIds($application);
+            if (in_array($reviewer->getId(), $reviewerIds, true)) {
                 throw new \DomainException('Sie haben diesen Antrag bereits bestätigt. Eine Person zählt nur einmal.');
             }
             $this->em->persist(new MembershipApplicationApproval($application, $reviewer, $note));
             $this->em->flush();
-            $count = $repository->count(['application' => $application]);
+            $count = count($reviewerIds) + 1;
             if ($count < $policy->getRequiredApprovalCount()) {
                 return false;
             }
@@ -153,10 +172,85 @@ final class MembershipService
         });
     }
 
-    public function reject(MembershipApplication $application, string $actor, string $note): void
+    /** @return list<MembershipApplication> */
+    public function pendingApplicationsWithQuorum(MembershipPolicy $policy): array
     {
-        $this->em->wrapInTransaction(function () use ($application, $actor, $note): void {
-            $application->decide(null, $actor, $note);
+        $connection = $this->em->getConnection();
+        if (!$connection->isTransactionActive()) {
+            throw new \LogicException('Die Quorumprüfung benötigt eine Transaktion.');
+        }
+        $this->continuity->lockClub($policy->getClub());
+        $sql = "SELECT id FROM membership_application WHERE club_id = ? AND status = 'pending' ORDER BY id";
+        if ($connection->getDatabasePlatform() instanceof AbstractMySQLPlatform) {
+            $sql .= ' FOR UPDATE';
+        }
+        $eligible = [];
+        foreach ($connection->fetchFirstColumn($sql, [$policy->getClub()->getId()]) as $id) {
+            $application = $this->em->getReference(MembershipApplication::class, (int) $id);
+            if (!$application instanceof MembershipApplication) {
+                throw new \LogicException('Der Aufnahmeantrag konnte nicht geladen werden.');
+            }
+            $this->continuity->refresh($application);
+            if (count($this->lockedApprovalReviewerIds($application)) >= $policy->getRequiredApprovalCount()) {
+                $eligible[] = $application;
+            }
+        }
+        return $eligible;
+    }
+
+    /** @return list<int> */
+    private function lockedApprovalReviewerIds(MembershipApplication $application): array
+    {
+        $connection = $this->em->getConnection();
+        $sql = 'SELECT reviewer_id FROM membership_application_approval WHERE application_id = ?';
+        if ($connection->getDatabasePlatform() instanceof AbstractMySQLPlatform) {
+            $sql .= ' FOR UPDATE';
+        }
+        return array_map('intval', $connection->fetchFirstColumn($sql, [$application->getId()]));
+    }
+
+    private function lockedReviewer(User $reviewer): User
+    {
+        $id = $reviewer->getId();
+        $reviewer = $id === null ? null : $this->em->find(User::class, $id);
+        if ($reviewer === null) {
+            throw new \DomainException('Das prüfende Konto ist nicht mehr vorhanden.');
+        }
+        $this->continuity->refresh($reviewer);
+        if ($reviewer->getMember() !== null) {
+            $this->continuity->refresh($reviewer->getMember());
+        }
+        $connection = $this->em->getConnection();
+        $sql = 'SELECT id FROM club_function_assignment WHERE user_id = ?';
+        if ($connection->getDatabasePlatform() instanceof AbstractMySQLPlatform) {
+            $sql .= ' FOR UPDATE';
+        }
+        foreach ($connection->fetchFirstColumn($sql, [$id]) as $assignmentId) {
+            $assignment = $this->em->getReference(ClubFunctionAssignment::class, (int) $assignmentId);
+            if (!$assignment instanceof ClubFunctionAssignment) {
+                throw new \LogicException('Die Funktionszuordnung konnte nicht geladen werden.');
+            }
+            $this->continuity->refresh($assignment);
+            $this->continuity->refresh($assignment->getClubFunction());
+        }
+        return $reviewer;
+    }
+
+    public function reject(MembershipApplication $application, User $reviewer, string $note): void
+    {
+        $this->em->wrapInTransaction(function () use ($application, $reviewer, $note): void {
+            $this->continuity->lockClub($application->getClub());
+            $this->continuity->refresh($application);
+            $policy = $this->policy($application->getClub());
+            if ($policy === null) {
+                throw new \DomainException('Für diesen Verein ist noch kein Aufnahmeverfahren konfiguriert.');
+            }
+            $this->continuity->refresh($policy);
+            $reviewer = $this->lockedReviewer($reviewer);
+            if (!$this->canReview($policy, $reviewer)) {
+                throw new \DomainException('Ihr Konto gehört nicht zur konfigurierten Freigabegruppe für dieses Aufnahmeverfahren.');
+            }
+            $application->decide(null, $reviewer->getUserIdentifier(), $note);
             $this->queue('application-rejected:' . $application->getId(), $application->getEmail(), 'Entscheidung zum Mitgliedsantrag', 'Ihr Mitgliedsantrag wurde nicht genehmigt. Für Rückfragen wenden Sie sich bitte an die Vereinsverwaltung.');
         });
     }

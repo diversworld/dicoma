@@ -12,12 +12,14 @@
     {% endif %}
     {% if policyForm %}
         {% form_theme policyForm 'bootstrap_5_layout.html.twig' %}
-        <p>{{ 'Ohne beide Stichtage findet keine automatische Kündigungsberechnung statt. Beiträge sind Jahresbeträge ohne automatische anteilige Berechnung.'|trans }}</p>
+        {% if policyForm.applicationsEnabled is defined %}
+            <p>{{ 'Ohne beide Stichtage findet keine automatische Kündigungsberechnung statt. Beiträge sind Jahresbeträge ohne automatische anteilige Berechnung.'|trans }}</p>
+        {% endif %}
         <div class="alert alert-info">Beim Aufnahme-Onboarding werden immer Person, Mitgliedschaft, Mitgliedsnummer und Vorgangshistorie angelegt. Optional werden Beitragsart, erste Jahresforderung und Begrüßungsnachricht gemäß dieser Konfiguration ergänzt.</div>
         {{ form_start(policyForm) }}
         {{ form_errors(policyForm) }}
         {{ form_widget(policyForm) }}
-        <button class="btn btn-primary">{{ 'Vereinsregeln speichern'|trans }}</button>
+        <button class="btn btn-primary">{{ (policyForm.applicationsEnabled is defined ? 'Vereinsregeln speichern' : 'Anzahl speichern')|trans }}</button>
         {{ form_end(policyForm) }}
     {% endif %}
     {% if classForm %}

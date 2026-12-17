@@ -44,6 +44,7 @@ use App\Service\BarDutyWorkflow;
 use App\Service\PublicWebsite;
 use App\Service\AdminClubContext;
 use App\Service\SingleClubMode;
+use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 use Doctrine\ORM\EntityManagerInterface;
 use EasyCorp\Bundle\EasyAdminBundle\Config\Option\EA;
 use Symfony\Bridge\Doctrine\Form\Type\EntityType;
@@ -216,7 +217,7 @@ final class MembershipController extends AbstractController
             return $this->functionWebsiteSettings($request, $website);
         }
 
-        if (!$this->isGranted('ROLE_ADMIN') && !$this->isGranted('ROLE_PRESS_OFFICER') && !$this->isGranted('ROLE_BAR_MANAGER')) {
+        if ($section !== 'membership' && !$this->isGranted('ROLE_ADMIN') && !$this->isGranted('ROLE_PRESS_OFFICER') && !$this->isGranted('ROLE_BAR_MANAGER')) {
             if (!$this->isGranted('ROLE_BOARD') && !$this->isGranted('ROLE_TREASURER')) {
                 throw $this->createAccessDeniedException();
             }
@@ -244,7 +245,7 @@ final class MembershipController extends AbstractController
         
         $club = null;
 
-        if ($this->isGranted('ROLE_ADMIN') || $this->isGranted('ROLE_BOARD') || $this->isGranted('ROLE_TREASURER')) {
+        if ($section === 'membership' || $this->isGranted('ROLE_ADMIN') || $this->isGranted('ROLE_BOARD') || $this->isGranted('ROLE_TREASURER')) {
             $clubId = $request->query->getInt('club', $this->clubContext->getClub()?->getId() ?? 0);
             if ($clubId > 0) {
                 $club = $this->em->find(Club::class, $clubId) ?? throw $this->createNotFoundException();
@@ -261,13 +262,50 @@ final class MembershipController extends AbstractController
         $classEditSubmitted = false;
 
         if ($section === 'membership' && $club !== null) {
-            $policy = $this->memberships->policy($club) ?? new MembershipPolicy($club);
-            $policyForm = $this->policyForm($policy)->handleRequest($request);
+            $quorumOnly = !$this->isGranted('ROLE_BOARD')
+                && !$this->moduleAccess->can($this->account(), $club, PermissionModule::FINANCE, PermissionAction::EDIT);
+            $policy = $this->memberships->policy($club);
+            if ($policy === null && $quorumOnly) {
+                throw $this->createAccessDeniedException('Für diesen Verein ist noch kein Aufnahmeverfahren konfiguriert.');
+            }
+            $policy ??= new MembershipPolicy($club);
+            $policyForm = $this->policyForm($policy, $quorumOnly)->handleRequest($request);
 
             if ($response = $this->process($policyForm, function () use ($policy): void {
-                $policy->validateRules(); 
-                $this->em->persist($policy); 
-                $this->em->flush();
+                $this->em->getConnection()->transactional(function () use ($policy): void {
+                    $this->continuity->lockClub($policy->getClub());
+                    $policy->validateRules();
+                    $previousCount = null;
+                    if ($policy->getId() !== null) {
+                        $sql = 'SELECT required_approval_count FROM membership_policy WHERE id = ?';
+                        if ($this->em->getConnection()->getDatabasePlatform() instanceof AbstractMySQLPlatform) {
+                            $sql .= ' FOR UPDATE';
+                        }
+                        $previousCount = $this->em->getConnection()->fetchOne($sql, [$policy->getId()]);
+                        if ($previousCount === false) {
+                            throw new \DomainException('Die Aufnahmerichtlinie wurde zwischenzeitlich entfernt.');
+                        }
+                    }
+                    $this->em->persist($policy);
+                    $this->em->flush();
+                    if ($previousCount !== null && (int) $previousCount > $policy->getRequiredApprovalCount()) {
+                        $actor = $this->account()->getUserIdentifier();
+                        foreach ($this->memberships->pendingApplicationsWithQuorum($policy) as $application) {
+                            try {
+                                $note = 'Quorum durch Änderung der erforderlichen Bestätigungen erreicht.';
+                                $application->markReady($actor, $note);
+                                $this->em->flush();
+                                $this->completeApplication($application, null, $actor, $note);
+                            } catch (\DomainException $exception) {
+                                throw new \DomainException(sprintf(
+                                    'Die Änderung wurde nicht gespeichert: Antrag %d kann nicht automatisch aufgenommen werden. %s',
+                                    $application->getId(),
+                                    $exception->getMessage(),
+                                ), previous: $exception);
+                            }
+                        }
+                    }
+                });
             }, 
             'admin_settings_membership')) {
                 return $response; 
@@ -525,46 +563,18 @@ final class MembershipController extends AbstractController
                     if (!$this->memberships->review($application, $actor, $data['note'])) {
                         return;
                     }
-                    $member = $this->memberships->approve(
+                    $this->completeApplication(
                         $application,
                         $data['person'] ?? null,
                         $actor->getUserIdentifier(),
                         $data['note'],
                         $data['separateIdentity'] ?? false
                     );
-                    $policy = $this->memberships->policy($application->getClub());
-                    if ($policy?->getOnboardingContributionClass() !== null) {
-                        $this->finance->assign(
-                            $member,
-                            $policy->getOnboardingContributionClass(),
-                            null,
-                            0,
-                            null,
-                            $actor->getUserIdentifier(),
-                        );
-                    }
-                    if ($policy?->isOnboardingIssueAnnualCharge()) {
-                        $year = (int) date('Y');
-                        $monthDay = $policy->getOnboardingChargeDue() ?? '12-31';
-                        $due = new \DateTimeImmutable($year.'-'.$monthDay);
-                        $class = $policy->getOnboardingContributionClass();
-                        if ($class?->getBillingPeriod() === 'monthly') {
-                            $this->finance->monthly($member, date('Y-m'), $due, $actor->getUserIdentifier());
-                        } else {
-                            $this->finance->annual($member, $year, $due, $actor->getUserIdentifier());
-                        }
-                    }
-                    $this->memberships->queue(
-                        'application-onboarded:'.$application->getId(),
-                        $application->getEmail(),
-                        'Mitgliedschaft eingerichtet',
-                        'Ihre Mitgliedschaft wurde nach den bestätigten Vereinsregeln eingerichtet. Beitragsinformationen finden Sie in Ihrem Mitgliederbereich oder wenden Sie sich an die Verwaltung.',
-                    );
                 });
             } else {
                 $this->memberships->reject(
                     $application, 
-                    $this->account()->getUserIdentifier(), 
+                    $this->account(), 
                     $data['note']
                 );
             }
@@ -1043,12 +1053,37 @@ final class MembershipController extends AbstractController
         ];
     }
 
-    private function policyForm(MembershipPolicy $policy): FormInterface
+    private function policyForm(MembershipPolicy $policy, bool $quorumOnly = false): FormInterface
     {
         return $this->forms->createNamed('membership_policy', MembershipPolicyType::class, $policy, [
             'csrf_token_id' => 'membership_policy_'.$policy->getClub()->getId(),
             'club' => $policy->getClub(),
+            'quorum_only' => $quorumOnly,
         ]);
+    }
+
+    private function completeApplication(MembershipApplication $application, ?Person $person, string $actor, string $note, bool $separateIdentity = false): void
+    {
+        $member = $this->memberships->approve($application, $person, $actor, $note, $separateIdentity);
+        $policy = $this->memberships->policy($application->getClub());
+        if ($policy?->getOnboardingContributionClass() !== null) {
+            $this->finance->assign($member, $policy->getOnboardingContributionClass(), null, 0, null, $actor);
+        }
+        if ($policy?->isOnboardingIssueAnnualCharge()) {
+            $year = (int) date('Y');
+            $due = new \DateTimeImmutable($year.'-'.($policy->getOnboardingChargeDue() ?? '12-31'));
+            if ($policy->getOnboardingContributionClass()?->getBillingPeriod() === 'monthly') {
+                $this->finance->monthly($member, date('Y-m'), $due, $actor);
+            } else {
+                $this->finance->annual($member, $year, $due, $actor);
+            }
+        }
+        $this->memberships->queue(
+            'application-onboarded:'.$application->getId(),
+            $application->getEmail(),
+            'Mitgliedschaft eingerichtet',
+            'Ihre Mitgliedschaft wurde nach den bestätigten Vereinsregeln eingerichtet. Beitragsinformationen finden Sie in Ihrem Mitgliederbereich oder wenden Sie sich an die Verwaltung.',
+        );
     }
 
     private function saveContribution(ContributionClass $class): void

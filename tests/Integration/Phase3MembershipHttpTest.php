@@ -92,6 +92,7 @@ final class Phase3MembershipHttpTest extends WebTestCase
     public function testVerifiedManualApprovalReusesGuestIdentityAndAccount(): void
     {
         $this->policy();
+        $reviewer = $this->memberUser('identity-reviewer', [User::ROLE_ADMIN]);
         $guest = (new User())->setUser('guest')->setEmail('guest@example.invalid')->setPassword('not-used')->setIsVerified(true);
         $person = (new Person())->setFirstname('Existing')->setLastname('Guest')->setBirthday(new \DateTime('2000-01-01'))->setEmail('guest@example.invalid');
         $guest->setPerson($person);
@@ -99,11 +100,12 @@ final class Phase3MembershipHttpTest extends WebTestCase
         $application = $this->application();
         $service = static::getContainer()->get(MembershipService::class);
         $service->submit($application);
+        self::assertTrue($service->review($application, $reviewer, 'Identität geprüft.'));
         $member = $service->approve($application, $person, 'superadmin', 'Ausweis und vorhandenes Gastkonto manuell geprüft.');
         self::assertSame($person->getId(), $member->getPerson()->getId());
         self::assertSame($member, $guest->getMember());
         self::assertSame('Existing', $person->getFirstname(), 'Unverified public data must not overwrite existing identity.');
-        self::assertSame(1, $this->em->getRepository(Person::class)->count([]));
+        self::assertSame(2, $this->em->getRepository(Person::class)->count([]));
         self::assertSame('approved', $application->getStatus());
         self::assertContains('ROLE_MEMBER', $guest->getRoles());
         $this->expectException(\DomainException::class);
@@ -643,22 +645,24 @@ final class Phase3MembershipHttpTest extends WebTestCase
     public function testSharedContactDoesNotAutomaticallyMergeOrDuplicateIdentity(): void
     {
         $this->policy();
+        $reviewer = $this->memberUser('household-reviewer', [User::ROLE_ADMIN]);
         $person = (new Person())->setFirstname('Existing')->setLastname('Household')->setEmail('guest@example.invalid');
         $this->em->persist($person);
         $application = $this->application();
         $service = static::getContainer()->get(MembershipService::class);
         $service->submit($application);
+        self::assertTrue($service->review($application, $reviewer, 'Identität geprüft.'));
         try {
             $service->approve($application, null, 'admin', 'Identity reviewed');
             self::fail('A shared contact requires an explicit identity decision.');
         } catch (\DomainException $exception) {
             self::assertStringContainsString('gemeinsam', $exception->getMessage());
         }
-        self::assertSame('pending', $application->getStatus());
-        self::assertSame(1, $this->em->getRepository(Person::class)->count([]));
+        self::assertSame('ready', $application->getStatus());
+        self::assertSame(2, $this->em->getRepository(Person::class)->count([]));
         $member = $service->approve($application, null, 'superadmin', 'Andere Person im selben Haushalt anhand Ausweis bestätigt.', true);
         self::assertNotSame($person->getId(), $member->getPerson()->getId());
-        self::assertSame(2, $this->em->getRepository(Person::class)->count([]));
+        self::assertSame(3, $this->em->getRepository(Person::class)->count([]));
     }
 
     public function testConfiguredQuorumOnboardsMembershipContributionAndChargeWithFinalApproval(): void
@@ -864,6 +868,315 @@ final class Phase3MembershipHttpTest extends WebTestCase
         self::assertSame(MembershipPolicy::APPROVAL_FUNCTION_PERMISSIONS, $this->em->find(MembershipPolicy::class, $policy->getId())->getApprovalRole());
     }
 
+    public function testFunctionApprovalSettingsAndThreeMemberQuorumWithoutTechnicalRoles(): void
+    {
+        $policy = $this->policy();
+        $policy->setApprovalRole(MembershipPolicy::APPROVAL_FUNCTION_PERMISSIONS);
+        $function = new ClubFunction($this->club, 'Aufnahmeteam');
+        $function->setModulePermissions(['membership:read', 'membership:edit', 'membership_approval:edit']);
+        $this->em->persist($function);
+        $reviewers = [];
+        for ($i = 1; $i <= 3; ++$i) {
+            $reviewer = $this->memberUser('three-reviewer-'.$i);
+            $this->em->persist(new ClubFunctionAssignment($function, $reviewer));
+            $reviewers[] = $reviewer->getId();
+        }
+        $this->em->flush();
+        $this->client->loginUser($this->em->find(User::class, $reviewers[0]));
+        $crawler = $this->client->request('GET', '/admin/settings/membership');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorExists('aside.sidebar a[href*="routeName=admin_settings_membership"]');
+        self::assertStringContainsString('Anzahl erforderlicher Bestätigungen', $crawler->text());
+        self::assertCount(0, $crawler->filter('select[name="membership_policy[approvalRole]"]'));
+        self::assertCount(0, $crawler->filter('input[name="membership_policy[creditorIdentifier]"]'));
+        $this->client->submit($crawler->filter('form[name="membership_policy"]')->form(), [
+            'membership_policy[requiredApprovalCount]' => '3',
+        ]);
+        self::assertResponseRedirects('/admin/settings/membership');
+        $this->em->clear();
+        $policy = $this->em->find(MembershipPolicy::class, $policy->getId());
+        self::assertSame(3, $policy->getRequiredApprovalCount());
+        self::assertSame(MembershipPolicy::APPROVAL_FUNCTION_PERMISSIONS, $policy->getApprovalRole());
+        $this->club = $policy->getClub();
+        $application = $this->application();
+        static::getContainer()->get(MembershipService::class)->submit($application);
+        $applicationId = $application->getId();
+
+        foreach ($reviewers as $index => $userId) {
+            $this->client->loginUser($this->em->find(User::class, $userId));
+            $crawler = $this->client->request('GET', '/admin/membership/application/'.$applicationId);
+            self::assertResponseIsSuccessful();
+            $this->client->submit($crawler->filter('form[name="membership_decision"]')->form(), [
+                'membership_decision[decision]' => 'approve',
+                'membership_decision[note]' => 'Identität und Unterlagen geprüft.',
+                'membership_decision[confirmed]' => '1',
+            ]);
+            self::assertResponseRedirects();
+            $this->em->clear();
+            $stored = $this->em->find(MembershipApplication::class, $applicationId);
+            self::assertSame($index === 2 ? 'approved' : 'pending', $stored->getStatus());
+            self::assertSame($index + 1, $this->em->getRepository(MembershipApplicationApproval::class)->count(['application' => $stored]));
+        }
+    }
+
+    public function testFunctionApprovalRequiresActiveMemberAndBothPermissions(): void
+    {
+        $policy = $this->policy();
+        $policy->setApprovalRole(MembershipPolicy::APPROVAL_FUNCTION_PERMISSIONS);
+        $active = $this->memberUser('eligible-member');
+        $inactive = $this->memberUser('inactive-member');
+        $inactive->getMember()->setMembershipStatus(MembershipStatus::FORMER);
+        $approvalOnly = $this->memberUser('approval-only');
+        $superMember = $this->memberUser('super-member', [User::ROLE_SUPER_ADMIN]);
+        $superGuest = (new User())->setUser('super-guest')->setEmail('super-guest@example.invalid')
+            ->setPassword('not-used')->setRoles([User::ROLE_SUPER_ADMIN])->setIsVerified(true);
+        $both = new ClubFunction($this->club, 'Entscheidung');
+        $both->setModulePermissions(['membership:edit', 'membership_approval:edit']);
+        $approval = new ClubFunction($this->club, 'Nur Freigabe');
+        $approval->setModulePermissions(['membership_approval:edit']);
+        foreach ([$superGuest, $both, $approval, new ClubFunctionAssignment($both, $active),
+            new ClubFunctionAssignment($both, $inactive), new ClubFunctionAssignment($approval, $approvalOnly)] as $entity) {
+            $this->em->persist($entity);
+        }
+        $this->em->flush();
+        $service = static::getContainer()->get(MembershipService::class);
+        self::assertTrue($service->canReview($policy, $active));
+        self::assertFalse($service->canReview($policy, $inactive));
+        self::assertFalse($service->canReview($policy, $approvalOnly));
+        self::assertFalse($service->canReview($policy, $superGuest));
+        self::assertTrue($service->canReview($policy, $superMember));
+    }
+
+    public function testFunctionApprovalSettingsRejectUnrelatedFieldsAndLegacyGroup(): void
+    {
+        $policy = $this->policy();
+        $policy->setApprovalRole(MembershipPolicy::APPROVAL_FUNCTION_PERMISSIONS);
+        $editor = $this->memberUser('quorum-editor');
+        $financeEditor = $this->memberUser('quorum-finance-editor');
+        $admin = $this->memberUser('quorum-admin', [User::ROLE_ADMIN]);
+        $function = new ClubFunction($this->club, 'Mitglieder bearbeiten');
+        $function->setModulePermissions(['membership:edit']);
+        $financeFunction = new ClubFunction($this->club, 'Mitglieder und Finanzen bearbeiten');
+        $financeFunction->setModulePermissions(['membership:edit', 'finance:edit']);
+        $this->em->persist($function);
+        $this->em->persist($financeFunction);
+        $this->em->persist(new ClubFunctionAssignment($function, $editor));
+        $this->em->persist(new ClubFunctionAssignment($financeFunction, $financeEditor));
+        $this->em->flush();
+
+        $this->client->loginUser($editor);
+        $crawler = $this->client->request('GET', '/admin/settings/membership');
+        $values = $crawler->filter('form[name="membership_policy"]')->form()->getPhpValues();
+        $values['membership_policy']['creditorIdentifier'] = 'FORGED';
+        $this->client->request('POST', '/admin/settings/membership', $values);
+        self::assertResponseStatusCodeSame(422);
+        self::assertNull($this->em->getConnection()->fetchOne('SELECT creditor_identifier FROM membership_policy WHERE id = ?', [$policy->getId()]));
+
+        $this->client->loginUser($financeEditor);
+        $crawler = $this->client->request('GET', '/admin/settings/membership');
+        self::assertResponseIsSuccessful();
+        self::assertCount(1, $crawler->filter('input[name="membership_policy[creditorIdentifier]"]'));
+
+        $this->client->loginUser($admin);
+        $crawler = $this->client->request('GET', '/admin/settings/membership');
+        self::assertCount(1, $crawler->filter('select[name="membership_policy[approvalRole]"] option'));
+        $values = $crawler->filter('form[name="membership_policy"]')->form()->getPhpValues();
+        $values['membership_policy']['approvalRole'] = User::ROLE_BOARD;
+        $this->client->request('POST', '/admin/settings/membership', $values);
+        self::assertResponseStatusCodeSame(422);
+        self::assertSame(MembershipPolicy::APPROVAL_FUNCTION_PERMISSIONS, $this->em->getConnection()->fetchOne('SELECT approval_role FROM membership_policy WHERE id = ?', [$policy->getId()]));
+    }
+
+    public function testFunctionApprovalLoweringQuorumImmediatelyOnboardsEligibleApplications(): void
+    {
+        [$policy, $first, $second] = $this->loweringQuorumReviewers();
+        $class = new ContributionClass($this->club);
+        $class->setName('Automatische Aufnahme');
+        $class->setAnnualCents(12000);
+        $this->em->persist($class);
+        $policy->setOnboardingContributionClass($class);
+        $policy->setOnboardingIssueAnnualCharge(true);
+        $policy->setOnboardingChargeDue('12-15');
+        $application = $this->application();
+        $service = static::getContainer()->get(MembershipService::class);
+        $service->submit($application);
+        self::assertFalse($service->review($application, $first, 'Identität geprüft.'));
+        self::assertFalse($service->review($application, $second, 'Unterlagen geprüft.'));
+        $id = $application->getId();
+        $policyId = $policy->getId();
+
+        $this->client->loginUser($first);
+        $crawler = $this->client->request('GET', '/admin/settings/membership');
+        $this->client->submit($crawler->filter('form[name="membership_policy"]')->form(), [
+            'membership_policy[requiredApprovalCount]' => '2',
+        ]);
+        self::assertResponseRedirects('/admin/settings/membership');
+        $this->em->clear();
+        $stored = $this->em->find(MembershipApplication::class, $id);
+        self::assertSame(2, $this->em->find(MembershipPolicy::class, $policyId)->getRequiredApprovalCount());
+        self::assertSame('approved', $stored->getStatus());
+        self::assertSame(2, $this->em->getRepository(MembershipApplicationApproval::class)->count(['application' => $stored]));
+        self::assertSame('Automatische Aufnahme', $stored->getMember()->getContributionClass()->getName());
+        $charge = $this->em->getRepository(MembershipCharge::class)->findOneBy(['member' => $stored->getMember()]);
+        self::assertSame(12000, $charge->getAmountCents());
+        self::assertNotNull($this->em->getRepository(MembershipMessage::class)->findOneBy(['messageKey' => 'application-onboarded:'.$id]));
+    }
+
+    public function testFunctionApprovalLoweringQuorumRollsBackAllApplicationsOnIdentityConflict(): void
+    {
+        [$policy, $first, $second] = $this->loweringQuorumReviewers();
+        $existing = (new Person())->setFirstname('Existing')->setLastname('Person')->setEmail('conflict@example.invalid');
+        $this->em->persist($existing);
+        $service = static::getContainer()->get(MembershipService::class);
+        $applications = [$this->application(), $this->application()];
+        $applications[0]->setEmail('unique@example.invalid');
+        $applications[1]->setEmail('conflict@example.invalid');
+        foreach ($applications as $application) {
+            $service->submit($application);
+            self::assertFalse($service->review($application, $first, 'Identität geprüft.'));
+            self::assertFalse($service->review($application, $second, 'Unterlagen geprüft.'));
+        }
+        $ids = array_map(static fn (MembershipApplication $application): int => $application->getId(), $applications);
+        $policyId = $policy->getId();
+
+        $this->client->loginUser($first);
+        $crawler = $this->client->request('GET', '/admin/settings/membership');
+        $this->client->submit($crawler->filter('form[name="membership_policy"]')->form(), [
+            'membership_policy[requiredApprovalCount]' => '2',
+        ]);
+        self::assertResponseRedirects('/admin/settings/membership');
+        $this->client->followRedirect();
+        self::assertSelectorTextContains('.alert-danger', 'Die Änderung wurde nicht gespeichert');
+        $this->em->clear();
+        self::assertSame(3, $this->em->find(MembershipPolicy::class, $policyId)->getRequiredApprovalCount());
+        foreach ($ids as $id) {
+            $stored = $this->em->find(MembershipApplication::class, $id);
+            self::assertSame('pending', $stored->getStatus());
+            self::assertNull($stored->getMember());
+            self::assertSame(2, $this->em->getRepository(MembershipApplicationApproval::class)->count(['application' => $stored]));
+            self::assertNull($this->em->getRepository(MembershipMessage::class)->findOneBy(['messageKey' => 'application-onboarded:'.$id]));
+        }
+        self::assertSame(2, $this->em->getRepository(Member::class)->count([]));
+    }
+
+    public function testApprovalCannotBypassStoredQuorum(): void
+    {
+        $this->policy();
+        $reviewer = $this->memberUser('quorum-guard', [User::ROLE_ADMIN]);
+        $application = $this->application();
+        $service = static::getContainer()->get(MembershipService::class);
+        $service->submit($application);
+        foreach ([
+            fn () => $service->approve($application, null, 'admin', 'Identität geprüft.'),
+            fn () => $application->onboard($reviewer->getMember(), 'admin'),
+            fn () => $application->decide($reviewer->getMember(), 'admin', 'Identität geprüft.'),
+        ] as $attempt) {
+            try {
+                $attempt();
+                self::fail('Die Aufnahme ohne Quorum muss abgelehnt werden.');
+            } catch (\DomainException $exception) {
+                self::assertNotEmpty($exception->getMessage());
+            }
+        }
+        $application->markReady('admin', 'Unberechtigt freigegeben');
+        $this->em->flush();
+        $this->expectException(\DomainException::class);
+        $this->expectExceptionMessage('Anzahl an Bestätigungen');
+        $service->approve($application, null, 'admin', 'Identität geprüft.');
+    }
+
+    public function testFunctionApprovalDoesNotCountSameMemberTwice(): void
+    {
+        $policy = $this->policy();
+        $policy->setApprovalRole(MembershipPolicy::APPROVAL_FUNCTION_PERMISSIONS);
+        $policy->setRequiredApprovalCount(2);
+        $reviewer = $this->memberUser('duplicate-reviewer');
+        $function = new ClubFunction($this->club, 'Aufnahme');
+        $function->setModulePermissions(['membership:read', 'membership:edit', 'membership_approval:edit']);
+        $this->em->persist($function);
+        $this->em->persist(new ClubFunctionAssignment($function, $reviewer));
+        $application = $this->application();
+        static::getContainer()->get(MembershipService::class)->submit($application);
+        $this->client->loginUser($reviewer);
+        for ($i = 0; $i < 2; ++$i) {
+            $crawler = $this->client->request('GET', '/admin/membership/application/'.$application->getId());
+            $this->client->submit($crawler->filter('form[name="membership_decision"]')->form(), [
+                'membership_decision[decision]' => 'approve',
+                'membership_decision[note]' => 'Identität geprüft.',
+                'membership_decision[confirmed]' => '1',
+            ]);
+            self::assertResponseRedirects();
+        }
+        $connection = $this->em->getConnection();
+        self::assertSame(1, (int) $connection->fetchOne('SELECT COUNT(*) FROM membership_application_approval WHERE application_id = ?', [$application->getId()]));
+        self::assertSame('pending', $connection->fetchOne('SELECT status FROM membership_application WHERE id = ?', [$application->getId()]));
+    }
+
+    public function testFunctionApprovalRechecksMembershipAfterItChanges(): void
+    {
+        $policy = $this->policy();
+        $policy->setApprovalRole(MembershipPolicy::APPROVAL_FUNCTION_PERMISSIONS);
+        $reviewer = $this->memberUser('changed-reviewer');
+        $function = new ClubFunction($this->club, 'Aufnahmeteam');
+        $function->setModulePermissions(['membership:edit', 'membership_approval:edit']);
+        $this->em->persist($function);
+        $this->em->persist(new ClubFunctionAssignment($function, $reviewer));
+        $application = $this->application();
+        $service = static::getContainer()->get(MembershipService::class);
+        $service->submit($application);
+        self::assertTrue($service->canReview($policy, $reviewer));
+        $this->em->getConnection()->executeStatement(
+            'UPDATE member SET membership_status = ? WHERE id = ?',
+            [MembershipStatus::FORMER->value, $reviewer->getMember()->getId()],
+        );
+        $this->expectException(\DomainException::class);
+        $this->expectExceptionMessage('Freigabegruppe');
+        $service->review($application, $reviewer, 'Identität geprüft.');
+    }
+
+    public function testFunctionApprovalRechecksRevokedPermission(): void
+    {
+        $policy = $this->policy();
+        $policy->setApprovalRole(MembershipPolicy::APPROVAL_FUNCTION_PERMISSIONS);
+        $reviewer = $this->memberUser('revoked-reviewer');
+        $function = new ClubFunction($this->club, 'Aufnahmeteam');
+        $function->setModulePermissions(['membership:edit', 'membership_approval:edit']);
+        $this->em->persist($function);
+        $this->em->persist(new ClubFunctionAssignment($function, $reviewer));
+        $application = $this->application();
+        $service = static::getContainer()->get(MembershipService::class);
+        $service->submit($application);
+        self::assertTrue($service->canReview($policy, $reviewer));
+        $this->em->getConnection()->executeStatement(
+            'UPDATE club_function SET module_permissions = ? WHERE id = ?',
+            [json_encode(['membership:edit'], JSON_THROW_ON_ERROR), $function->getId()],
+        );
+        $this->expectException(\DomainException::class);
+        $this->expectExceptionMessage('Freigabegruppe');
+        $service->review($application, $reviewer, 'Identität geprüft.');
+    }
+
+    public function testFunctionApprovalRechecksRemovedLegacyAssignment(): void
+    {
+        $policy = $this->policy();
+        $policy->setApprovalRole(User::ROLE_BOARD);
+        $reviewer = $this->memberUser('removed-reviewer');
+        $function = new ClubFunction($this->club, 'Vorstand');
+        $function->setPermissions([User::ROLE_BOARD]);
+        $function->setModulePermissions(['membership:edit']);
+        $assignment = new ClubFunctionAssignment($function, $reviewer);
+        $this->em->persist($function);
+        $this->em->persist($assignment);
+        $application = $this->application();
+        $service = static::getContainer()->get(MembershipService::class);
+        $service->submit($application);
+        self::assertTrue($service->canReview($policy, $reviewer));
+        $this->em->getConnection()->executeStatement('DELETE FROM club_function_assignment WHERE id = ?', [$assignment->getId()]);
+        $this->expectException(\DomainException::class);
+        $this->expectExceptionMessage('Freigabegruppe');
+        $service->review($application, $reviewer, 'Identität geprüft.');
+    }
+
     public function testFinanceRejectsForeignClubAssignmentsAndCircularFamilyPayers(): void
     {
         $member = $this->memberUser('boundary')->getMember();
@@ -1041,6 +1354,23 @@ final class Phase3MembershipHttpTest extends WebTestCase
         self::assertSelectorExists('[data-membership-area="backend"]');
         self::assertSelectorNotExists('[data-membership-area="frontend"]');
         self::assertSelectorNotExists('nav[aria-label="Hauptnavigation"]');
+    }
+
+    /** @return array{MembershipPolicy, User, User} */
+    private function loweringQuorumReviewers(): array
+    {
+        $policy = $this->policy();
+        $policy->setApprovalRole(MembershipPolicy::APPROVAL_FUNCTION_PERMISSIONS);
+        $policy->setRequiredApprovalCount(3);
+        $first = $this->memberUser('lowering-first');
+        $second = $this->memberUser('lowering-second');
+        $function = new ClubFunction($this->club, 'Aufnahmeteam');
+        $function->setModulePermissions(['membership:read', 'membership:edit', 'membership_approval:edit']);
+        $this->em->persist($function);
+        $this->em->persist(new ClubFunctionAssignment($function, $first));
+        $this->em->persist(new ClubFunctionAssignment($function, $second));
+        $this->em->flush();
+        return [$policy, $first, $second];
     }
 
     private function memberUser(string $name, array $roles = [], ?Club $club = null): User
