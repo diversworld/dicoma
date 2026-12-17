@@ -304,6 +304,7 @@ final class MembershipController extends AbstractController
                                 ), previous: $exception);
                             }
                         }
+                        $this->em->flush();
                     }
                 });
             }, 

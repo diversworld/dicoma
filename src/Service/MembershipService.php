@@ -161,12 +161,12 @@ final class MembershipService
             }
             $application->markReady(
                 $reviewer->getUserIdentifier(),
-                sprintf(
+                mb_substr(sprintf(
                     'Quorum erreicht: %d von %d erforderlichen Bestätigungen. Letzte Prüfnotiz: %s',
                     $count,
                     $policy->getRequiredApprovalCount(),
                     trim($note),
-                ),
+                ), 0, 1000),
             );
             return true;
         });

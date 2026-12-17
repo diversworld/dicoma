@@ -94,7 +94,8 @@ class MembershipApplication
         $this->status = 'approved';
         $this->decidedAt = new \DateTimeImmutable();
         $this->decidedBy = $actor;
-        $this->decisionNote = trim($this->decisionNote.' Onboarding ausgeführt.');
+        $suffix = ' Onboarding ausgeführt.';
+        $this->decisionNote = trim(mb_substr((string) $this->decisionNote, 0, 1000 - mb_strlen($suffix)).$suffix);
     }
     public function decide(?Member $member, string $actor, string $note): void
     {

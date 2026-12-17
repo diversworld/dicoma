@@ -25,16 +25,19 @@ final class MembershipPolicyType extends AbstractType
 {
     public function buildForm(FormBuilderInterface $builder, array $options): void
     {
+        $policy = $builder->getData();
+        $functionApproval = $policy instanceof MembershipPolicy && $policy->getApprovalRole() === MembershipPolicy::APPROVAL_FUNCTION_PERMISSIONS;
         $builder->add('requiredApprovalCount', IntegerType::class, [
             'label' => 'Anzahl erforderlicher Bestätigungen',
             'attr' => ['min' => 1, 'max' => 10],
-            'help' => 'Jedes aktive, berechtigte Vereinsmitglied kann einmal bestätigen. Die letzte erforderliche Bestätigung startet die Aufnahme. Beim Absenken werden bereits ausreichend bestätigte Anträge sofort aufgenommen; bei einem Konflikt wird die Änderung nicht gespeichert.',
+            'help' => ($functionApproval
+                ? 'Aktive Mitglieder mit den Rechten „Mitglieder und Mitgliedschaft: Bearbeiten“ und „Aufnahmeanträge entscheiden: Bearbeiten“ können jeweils einmal bestätigen. '
+                : 'Aktive Mitglieder der berechtigten Freigabegruppe können jeweils einmal bestätigen. ')
+                .'Die letzte erforderliche Bestätigung startet die Aufnahme. Beim Absenken werden bereits ausreichend bestätigte Anträge sofort aufgenommen; bei einem Konflikt wird die Änderung nicht gespeichert.',
         ]);
         if ($options['quorum_only']) {
             return;
         }
-        $policy = $builder->getData();
-        $functionApproval = $policy instanceof MembershipPolicy && $policy->getApprovalRole() === MembershipPolicy::APPROVAL_FUNCTION_PERMISSIONS;
         $approvalChoices = ['Funktionen mit Freigaberecht' => MembershipPolicy::APPROVAL_FUNCTION_PERMISSIONS];
         if (!$functionApproval) {
             $approvalChoices += [

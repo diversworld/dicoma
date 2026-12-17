@@ -1002,7 +1002,12 @@ final class Phase3MembershipHttpTest extends WebTestCase
         $service->submit($application);
         self::assertFalse($service->review($application, $first, 'Identität geprüft.'));
         self::assertFalse($service->review($application, $second, 'Unterlagen geprüft.'));
+        $waiting = $this->application();
+        $waiting->setEmail('waiting@example.invalid');
+        $service->submit($waiting);
+        self::assertFalse($service->review($waiting, $first, 'Identität geprüft.'));
         $id = $application->getId();
+        $waitingId = $waiting->getId();
         $policyId = $policy->getId();
 
         $this->client->loginUser($first);
@@ -1020,6 +1025,7 @@ final class Phase3MembershipHttpTest extends WebTestCase
         $charge = $this->em->getRepository(MembershipCharge::class)->findOneBy(['member' => $stored->getMember()]);
         self::assertSame(12000, $charge->getAmountCents());
         self::assertNotNull($this->em->getRepository(MembershipMessage::class)->findOneBy(['messageKey' => 'application-onboarded:'.$id]));
+        self::assertSame('pending', $this->em->find(MembershipApplication::class, $waitingId)->getStatus());
     }
 
     public function testFunctionApprovalLoweringQuorumRollsBackAllApplicationsOnIdentityConflict(): void
@@ -1083,6 +1089,21 @@ final class Phase3MembershipHttpTest extends WebTestCase
         $this->expectException(\DomainException::class);
         $this->expectExceptionMessage('Anzahl an Bestätigungen');
         $service->approve($application, null, 'admin', 'Identität geprüft.');
+    }
+
+    public function testApprovalPreservesLongReviewNoteWithinDecisionFieldLimit(): void
+    {
+        $this->policy();
+        $reviewer = $this->memberUser('long-review-note', [User::ROLE_ADMIN]);
+        $application = $this->application();
+        $service = static::getContainer()->get(MembershipService::class);
+        $service->submit($application);
+        $note = str_repeat('ä', 1000);
+        self::assertTrue($service->review($application, $reviewer, $note));
+        $service->approve($application, null, $reviewer->getUserIdentifier(), $note);
+        self::assertSame(1000, mb_strlen($application->getDecisionNote()));
+        self::assertStringEndsWith('Onboarding ausgeführt.', $application->getDecisionNote());
+        self::assertSame($note, $this->em->getRepository(MembershipApplicationApproval::class)->findOneBy(['application' => $application])->getNote());
     }
 
     public function testFunctionApprovalDoesNotCountSameMemberTwice(): void
